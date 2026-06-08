@@ -1,0 +1,88 @@
+{
+  "name": "playwright-self-healing",
+  "version": "1.0.0",
+  "description": "Self-healing locator framework for Playwright. Automatically recovers from broken selectors using intelligent DOM comparison — while ensuring real bugs are never masked.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.js",
+      "import": "./dist/index.js"
+    },
+    "./fixtures": {
+      "types": "./dist/fixtures.d.ts",
+      "require": "./dist/fixtures.js",
+      "import": "./dist/fixtures.js"
+    },
+    "./reporter": {
+      "types": "./dist/reporter.d.ts",
+      "require": "./dist/reporter.js",
+      "import": "./dist/reporter.js"
+    }
+  },
+  "bin": {
+    "self-healing-init": "./bin/init.js"
+  },
+  "files": [
+    "dist/",
+    "bin/",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build",
+    "clean": "rm -rf dist",
+    "lint": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "playwright",
+    "self-healing",
+    "test-automation",
+    "qa",
+    "testing",
+    "e2e",
+    "end-to-end",
+    "locator",
+    "selector",
+    "auto-repair",
+    "dom",
+    "resilient",
+    "flaky-tests"
+  ],
+  "author": "jasonfredriksson",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jasonfredriksson/playwright-self-healing.git"
+  },
+  "homepage": "https://github.com/jasonfredriksson/playwright-self-healing#readme",
+  "bugs": {
+    "url": "https://github.com/jasonfredriksson/playwright-self-healing/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": false
+    }
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.10.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.48.0",
+    "@types/better-sqlite3": "^7.6.8",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^2.0.0"
+  }
+}

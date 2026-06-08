@@ -1,0 +1,99 @@
+# Contributing to playwright-self-healing
+
+Thanks for your interest in contributing! This document covers the development workflow and guidelines.
+
+## Development Setup
+
+1. **Clone the repo:**
+   ```bash
+   git clone https://github.com/YOUR_USERNAME/playwright-self-healing.git
+   cd playwright-self-healing
+   ```
+
+2. **Install dependencies:**
+   ```bash
+   npm install
+   npx playwright install
+   ```
+
+3. **Build:**
+   ```bash
+   npm run build
+   ```
+
+4. **Run tests:**
+   ```bash
+   npm test
+   ```
+
+## Project Structure
+
+```
+src/
+├── index.ts              # Package entry point and exports
+├── config.ts             # Configuration types and defaults
+├── types.ts              # Shared type definitions
+├── fixtures.ts           # Playwright test fixtures
+├── healable-page.ts      # Page and Locator proxy wrappers
+├── healing-engine.ts     # Core healing orchestration
+├── similarity.ts         # Element comparison and scoring
+├── snapshot-store.ts     # SQLite persistence layer
+└── reporter.ts           # Custom Playwright reporter
+```
+
+## Making Changes
+
+### Adding a New Similarity Dimension
+
+1. Add the weight to `SimilarityWeights` in `config.ts`
+2. Add the default weight to `DEFAULT_CONFIG`
+3. Implement the comparison function in `similarity.ts`
+4. Include it in `computeSimilarity()` with the new weight
+5. Add the field to `ScoreBreakdown` in `types.ts`
+6. Update the reporter to display it
+
+### Adding a New Locator Strategy
+
+1. Add the method to `HealablePage` in `healable-page.ts`
+2. Ensure it returns a `HealableLocator`
+3. The healing engine works generically — no changes needed there
+
+### Modifying the Scoring Algorithm
+
+All scoring logic lives in `similarity.ts`. Each comparison function returns a value between 0 and 1. Keep functions pure and well-tested.
+
+## Code Guidelines
+
+- **TypeScript strict mode** — all code must pass `tsc --strict`
+- **No runtime dependencies beyond** `better-sqlite3` — keep the package lightweight
+- **Every healing decision must be explainable** — if you add scoring logic, add corresponding explanation text in `healing-engine.ts`
+- **Never heal assertions** — this is a core safety invariant. No code path should modify `expect()` behavior.
+- **Test your changes** — add unit tests for new scoring logic, integration tests for new locator strategies
+
+## Pull Request Process
+
+1. Fork the repo and create a feature branch from `main`
+2. Make your changes with clear, descriptive commit messages
+3. Add/update tests as needed
+4. Run `npm run lint && npm test` and ensure everything passes
+5. Update the README if your change affects the public API
+6. Open a PR with a description of what changed and why
+
+## Reporting Bugs
+
+Please open an issue with:
+- Your Node.js and Playwright versions
+- A minimal reproduction (test code + HTML that triggers the bug)
+- Expected vs. actual behavior
+- Healing report output if applicable
+
+## Feature Requests
+
+Open an issue tagged `enhancement` describing:
+- The problem you're trying to solve
+- Your proposed solution
+- Any alternatives you've considered
+
+## Code of Conduct
+
+Be kind, be constructive, be collaborative. We're all here to make testing less painful.

@@ -1,0 +1,13 @@
+src/
+examples/
+tests/
+.github/
+.healing-data/
+test-results/
+playwright-report/
+*.tsbuildinfo
+tsconfig.json
+.gitignore
+CONTRIBUTING.md
+vitest.config.*
+playwright.config.*
