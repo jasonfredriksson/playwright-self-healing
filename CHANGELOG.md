@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Vitest unit tests for similarity scoring, confidence tiers, `noHealPatterns`, RegExp selectors, absence queries, and timeout defaults
 - Playwright integration tests covering real locator healing
 - CI installs Chromium and runs lint, build, and the new test suite
+- Dev dependency `@playwright/test` bumped to a release that can install Chromium on current GitHub `ubuntu-latest` runners
 
 ## [1.0.0] - 2025-XX-XX
 
