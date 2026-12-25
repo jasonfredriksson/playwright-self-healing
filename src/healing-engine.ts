@@ -15,6 +15,7 @@ import { Page } from '@playwright/test';
 import { HealingConfig } from './config';
 import { SnapshotStore } from './snapshot-store';
 import { computeSimilarity } from './similarity';
+import { selectorMatchesAnyNoHealPattern } from './no-heal';
 import {
   ElementSnapshot,
   CandidateElement,
@@ -137,18 +138,20 @@ export class HealingEngine {
     }
 
     // ── Step 4: Apply confidence thresholds ──
+    const autoHeal = best.score >= this.config.confidenceThreshold;
     const needsReview =
       best.score >= this.config.reviewFloorThreshold &&
       best.score < this.config.confidenceThreshold;
+    const applied = autoHeal || needsReview;
 
-    if (best.score < this.config.reviewFloorThreshold) {
-      // Too low — don't heal at all
+    if (!applied) {
+      // Too low — don't heal at all so real bugs stay visible
       const result: HealingResult = {
         healed: false,
         newSelector: null,
         confidence: best.score,
         needsReview: false,
-        explanation: this.buildExplanation(snapshot, best.candidate, best.score, false, best.breakdown),
+        explanation: this.buildExplanation(snapshot, best.candidate, best.score, false, false, best.breakdown),
         originalSelector: selector,
         candidate: best.candidate,
         scoreBreakdown: best.breakdown,
@@ -160,19 +163,23 @@ export class HealingEngine {
       return result;
     }
 
-    // ── Step 5: Build the healing result ──
-    const healed = best.score >= this.config.confidenceThreshold;
-    if (healed) {
-      this.healCountThisTest++;
-      this.healCountThisRun++;
-    }
+    // ── Step 5: Apply auto-heal and review-tier replacements ──
+    this.healCountThisTest++;
+    this.healCountThisRun++;
 
     const result: HealingResult = {
-      healed,
+      healed: true,
       newSelector: best.candidate.selector,
       confidence: best.score,
       needsReview,
-      explanation: this.buildExplanation(snapshot, best.candidate, best.score, healed, best.breakdown),
+      explanation: this.buildExplanation(
+        snapshot,
+        best.candidate,
+        best.score,
+        autoHeal,
+        needsReview,
+        best.breakdown
+      ),
       originalSelector: selector,
       candidate: best.candidate,
       scoreBreakdown: best.breakdown,
@@ -452,8 +459,7 @@ export class HealingEngine {
 
   /** Check if a selector matches any no-heal pattern. */
   private isNoHealSelector(selector: string): boolean {
-    const lower = selector.toLowerCase();
-    return this.config.noHealPatterns.some((pattern) => lower.includes(pattern));
+    return selectorMatchesAnyNoHealPattern(selector, this.config.noHealPatterns);
   }
 
   /** Build a human-readable explanation of the healing decision. */
@@ -462,13 +468,14 @@ export class HealingEngine {
     candidate: CandidateElement,
     score: number,
     healed: boolean,
+    needsReview: boolean,
     breakdown: any
   ): string {
     const lines: string[] = [];
 
     if (healed) {
       lines.push(`✅ HEALED (confidence: ${(score * 100).toFixed(1)}%)`);
-    } else if (score >= this.config.reviewFloorThreshold) {
+    } else if (needsReview) {
       lines.push(`⚠️ NEEDS REVIEW (confidence: ${(score * 100).toFixed(1)}%)`);
     } else {
       lines.push(`❌ NOT HEALED (confidence: ${(score * 100).toFixed(1)}%)`);

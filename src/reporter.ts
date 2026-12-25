@@ -88,8 +88,8 @@ export class SelfHealingReporter implements Reporter {
 
   private printEventToConsole(event: HealingEvent, test: TestCase): void {
     const testTitle = test.titlePath().join(' > ');
-    const icon = event.healed ? '✅' : event.needsReview ? '⚠️' : '❌';
-    const status = event.healed ? 'HEALED' : event.needsReview ? 'NEEDS REVIEW' : 'NOT HEALED';
+    const icon = !event.healed ? '❌' : event.needsReview ? '⚠️' : '✅';
+    const status = !event.healed ? 'NOT HEALED' : event.needsReview ? 'NEEDS REVIEW' : 'HEALED';
 
     console.log(
       `  ${icon} [${status}] ${testTitle}\n` +
@@ -99,9 +99,9 @@ export class SelfHealingReporter implements Reporter {
   }
 
   private buildReport(): HealingReportData {
-    const successful = this.allEvents.filter((e) => e.healed).length;
+    const successful = this.allEvents.filter((e) => e.healed && !e.needsReview).length;
     const review = this.allEvents.filter((e) => e.needsReview).length;
-    const failed = this.allEvents.filter((e) => !e.healed && !e.needsReview).length;
+    const failed = this.allEvents.filter((e) => !e.healed).length;
     const avgConfidence =
       this.allEvents.length > 0
         ? this.allEvents.reduce((sum, e) => sum + e.confidence, 0) / this.allEvents.length
@@ -168,8 +168,8 @@ export class SelfHealingReporter implements Reporter {
 
     const eventRows = report.events
       .map((e) => {
-        const statusClass = e.healed ? 'healed' : e.needsReview ? 'review' : 'failed';
-        const statusText = e.healed ? 'Healed' : e.needsReview ? 'Needs Review' : 'Failed';
+        const statusClass = !e.healed ? 'failed' : e.needsReview ? 'review' : 'healed';
+        const statusText = !e.healed ? 'Failed' : e.needsReview ? 'Needs Review' : 'Healed';
         const breakdownHtml = e.scoreBreakdown
           ? `<div class="breakdown">
               <div class="bar"><span style="width:${e.scoreBreakdown.textContent * 100}%"></span> Text: ${(e.scoreBreakdown.textContent * 100).toFixed(0)}%</div>

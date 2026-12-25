@@ -7,3 +7,4 @@ blob-report/
 *.tsbuildinfo
 *.tgz
 .DS_Store
+coverage/
