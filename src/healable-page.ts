@@ -15,8 +15,13 @@
 import { Page, Locator } from '@playwright/test';
 import { HealingConfig } from './config';
 import { HealingEngine } from './healing-engine';
-import { SnapshotStore } from './snapshot-store';
 import { HealingEvent, HealingResult } from './types';
+import {
+  buildLabelSelector,
+  buildPlaceholderSelector,
+  buildRoleSelector,
+  buildTextSelector,
+} from './selector-utils';
 
 export class HealablePage {
   readonly page: Page;
@@ -63,19 +68,11 @@ export class HealablePage {
    * Shorthand healable locators for common Playwright methods.
    */
   getByRole(role: string, options?: { name?: string | RegExp; exact?: boolean }) {
-    // Build a Playwright role selector string
-    let selector = `role=${role}`;
-    if (options?.name) {
-      const nameStr = options.name instanceof RegExp ? options.name.source : options.name;
-      selector = `role=${role}[name="${nameStr}"]`;
-    }
-    return this.locator(selector);
+    return this.locator(buildRoleSelector(role, options));
   }
 
   getByText(text: string | RegExp, options?: { exact?: boolean }) {
-    const textStr = text instanceof RegExp ? text.source : text;
-    const selector = options?.exact ? `text="${textStr}"` : `text=${textStr}`;
-    return this.locator(selector);
+    return this.locator(buildTextSelector(text, options));
   }
 
   getByTestId(testId: string) {
@@ -83,13 +80,11 @@ export class HealablePage {
   }
 
   getByLabel(label: string | RegExp) {
-    const labelStr = label instanceof RegExp ? label.source : label;
-    return this.locator(`label=${labelStr}`);
+    return this.locator(buildLabelSelector(label));
   }
 
   getByPlaceholder(placeholder: string | RegExp) {
-    const phStr = placeholder instanceof RegExp ? placeholder.source : placeholder;
-    return this.locator(`[placeholder="${phStr}"]`);
+    return this.locator(buildPlaceholderSelector(placeholder));
   }
 
   /** Record a healing event for the reporter. */
@@ -190,155 +185,220 @@ export class HealableLocator {
     this.healablePage = healablePage;
   }
 
+  private actionTimeout(options?: { timeout?: number }): number {
+    if (options && typeof options.timeout === 'number') {
+      return options.timeout;
+    }
+    return this.config.timeout;
+  }
+
+  private async waitForAttached(locator: Locator, timeout: number): Promise<boolean> {
+    if (timeout <= 0) {
+      return (await locator.count()) > 0;
+    }
+    try {
+      await locator.waitFor({ state: 'attached', timeout });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async snapshot(selector: string): Promise<void> {
+    await this.engine.captureSnapshot(
+      this.page,
+      selector,
+      this.testFile,
+      this.testName
+    );
+  }
+
+  /**
+   * Attempt healing and, when a replacement is accepted, return that locator.
+   * Review-tier matches are applied unless failOnReview is enabled.
+   */
+  private async tryHeal(): Promise<Locator | null> {
+    if (!this.config.enabled) {
+      return null;
+    }
+
+    if (this.config.verbose) {
+      console.log(`\n[Self-Healing] Locator failed: "${this.originalSelector}". Attempting heal...`);
+    }
+
+    const result: HealingResult = await this.engine.attemptHeal(
+      this.page,
+      this.originalSelector,
+      this.testFile,
+      this.testName
+    );
+
+    this.healablePage.recordEvent({
+      testFile: result.testFile,
+      testName: result.testName,
+      originalSelector: result.originalSelector,
+      healedSelector: result.newSelector,
+      confidence: result.confidence,
+      needsReview: result.needsReview,
+      healed: result.healed,
+      explanation: result.explanation,
+      scoreBreakdown: result.scoreBreakdown,
+      timestamp: result.timestamp,
+    });
+
+    if (!result.healed || !result.newSelector) {
+      return null;
+    }
+
+    if (result.needsReview && this.config.failOnReview) {
+      throw new Error(
+        `[Self-Healing] Locator "${this.originalSelector}" needs manual review.\n${result.explanation}`
+      );
+    }
+
+    if (this.config.verbose) {
+      const status = result.needsReview ? 'Needs review' : 'Healed';
+      console.log(`[Self-Healing] ${status}: "${this.originalSelector}" → "${result.newSelector}"`);
+      console.log(result.explanation);
+    }
+
+    const healedLocator = this.page.locator(result.newSelector);
+    await this.snapshot(result.newSelector);
+    this._resolvedLocator = healedLocator;
+    return healedLocator;
+  }
+
   /**
    * Resolve the locator: try original, heal if needed.
    * Returns a working Playwright Locator.
    */
-  private async resolve(): Promise<Locator> {
+  private async resolve(options?: { timeout?: number }): Promise<Locator> {
+    if (this._resolvedLocator) return this._resolvedLocator;
+
+    const timeout = this.actionTimeout(options);
+    const probeTimeout = Math.min(this.config.probeTimeout, timeout);
+    const locator = this.page.locator(this.originalSelector);
+    const started = Date.now();
+
+    if (await this.waitForAttached(locator, probeTimeout)) {
+      await this.snapshot(this.originalSelector);
+      this._resolvedLocator = locator;
+      return locator;
+    }
+
+    const healed = await this.tryHeal();
+    if (healed) {
+      const remaining = Math.max(timeout - (Date.now() - started), this.config.probeTimeout);
+      if (!(await this.waitForAttached(healed, remaining))) {
+        throw new Error(
+          `[Self-Healing] Healed locator "${this.originalSelector}" was found but did not attach in time.`
+        );
+      }
+      return healed;
+    }
+
+    // Healing did not apply — keep waiting so slow-loading elements still succeed.
+    const remaining = Math.max(0, timeout - (Date.now() - started));
+    if (remaining > 0 && (await this.waitForAttached(locator, remaining))) {
+      await this.snapshot(this.originalSelector);
+      this._resolvedLocator = locator;
+      return locator;
+    }
+
+    if (!this.config.enabled) {
+      throw new Error(
+        `[Self-Healing] Locator "${this.originalSelector}" not found and healing is disabled.`
+      );
+    }
+
+    throw new Error(
+      `[Self-Healing] Could not heal locator "${this.originalSelector}".`
+    );
+  }
+
+  /**
+   * Query-style resolution used by count()/isVisible().
+   * Matches Playwright: absent elements yield 0 / false instead of throwing.
+   */
+  private async resolveForQuery(): Promise<Locator | null> {
     if (this._resolvedLocator) return this._resolvedLocator;
 
     const locator = this.page.locator(this.originalSelector);
-
-    try {
-      // Try the original selector with a short timeout
-      await locator.waitFor({ state: 'attached', timeout: 5000 });
-
-      // Success! Capture snapshot for future healing
-      await this.engine.captureSnapshot(
-        this.page,
-        this.originalSelector,
-        this.testFile,
-        this.testName
-      );
-
+    if ((await locator.count()) > 0) {
+      await this.snapshot(this.originalSelector);
       this._resolvedLocator = locator;
       return locator;
-    } catch {
-      // Original selector failed — attempt healing
-      if (!this.config.enabled) {
-        throw new Error(
-          `[Self-Healing] Locator "${this.originalSelector}" not found and healing is disabled.`
-        );
-      }
-
-      if (this.config.verbose) {
-        console.log(`\n[Self-Healing] Locator failed: "${this.originalSelector}". Attempting heal...`);
-      }
-
-      const result: HealingResult = await this.engine.attemptHeal(
-        this.page,
-        this.originalSelector,
-        this.testFile,
-        this.testName
-      );
-
-      // Record the event for the reporter
-      this.healablePage.recordEvent({
-        testFile: result.testFile,
-        testName: result.testName,
-        originalSelector: result.originalSelector,
-        healedSelector: result.newSelector,
-        confidence: result.confidence,
-        needsReview: result.needsReview,
-        healed: result.healed,
-        explanation: result.explanation,
-        scoreBreakdown: result.scoreBreakdown,
-        timestamp: result.timestamp,
-      });
-
-      if (!result.healed) {
-        const msg = result.needsReview
-          ? `[Self-Healing] Locator "${this.originalSelector}" needs manual review.\n${result.explanation}`
-          : `[Self-Healing] Could not heal locator "${this.originalSelector}".\n${result.explanation}`;
-        throw new Error(msg);
-      }
-
-      if (this.config.verbose) {
-        console.log(`[Self-Healing] Healed: "${this.originalSelector}" → "${result.newSelector}"`);
-        console.log(result.explanation);
-      }
-
-      // Use the healed selector
-      const healedLocator = this.page.locator(result.newSelector!);
-      await healedLocator.waitFor({ state: 'attached', timeout: 5000 });
-
-      // Capture snapshot with the healed selector for next time
-      await this.engine.captureSnapshot(
-        this.page,
-        result.newSelector!,
-        this.testFile,
-        this.testName
-      );
-
-      this._resolvedLocator = healedLocator;
-      return healedLocator;
     }
+
+    return this.tryHeal();
   }
 
   // ── Action methods — each resolves the locator then delegates ──
 
   async click(options?: any): Promise<void> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.click(options);
   }
 
   async dblclick(options?: any): Promise<void> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.dblclick(options);
   }
 
   async fill(value: string, options?: any): Promise<void> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.fill(value, options);
   }
 
   async type(text: string, options?: any): Promise<void> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.type(text, options);
   }
 
   async press(key: string, options?: any): Promise<void> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.press(key, options);
   }
 
   async check(options?: any): Promise<void> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.check(options);
   }
 
   async uncheck(options?: any): Promise<void> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.uncheck(options);
   }
 
   async selectOption(values: any, options?: any): Promise<string[]> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.selectOption(values, options);
   }
 
   async hover(options?: any): Promise<void> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.hover(options);
   }
 
-  async focus(): Promise<void> {
-    const locator = await this.resolve();
-    return locator.focus();
+  async focus(options?: any): Promise<void> {
+    const locator = await this.resolve(options);
+    return locator.focus(options);
   }
 
   async scrollIntoViewIfNeeded(options?: any): Promise<void> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.scrollIntoViewIfNeeded(options);
   }
 
   async isVisible(): Promise<boolean> {
-    const locator = await this.resolve();
+    const locator = await this.resolveForQuery();
+    if (!locator) return false;
     return locator.isVisible();
   }
 
   async isHidden(): Promise<boolean> {
-    const locator = await this.resolve();
+    const locator = await this.resolveForQuery();
+    if (!locator) return true;
     return locator.isHidden();
   }
 
@@ -388,12 +448,13 @@ export class HealableLocator {
   }
 
   async screenshot(options?: any): Promise<Buffer> {
-    const locator = await this.resolve();
+    const locator = await this.resolve(options);
     return locator.screenshot(options);
   }
 
   async count(): Promise<number> {
-    const locator = await this.resolve();
+    const locator = await this.resolveForQuery();
+    if (!locator) return 0;
     return locator.count();
   }
 

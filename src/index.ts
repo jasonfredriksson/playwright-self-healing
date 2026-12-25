@@ -38,6 +38,18 @@ export { SelfHealingReporter } from './reporter';
 // Scoring
 export { computeSimilarity } from './similarity';
 
+// Selector helpers
+export {
+  selectorMatchesNoHealPattern,
+  selectorMatchesAnyNoHealPattern,
+} from './no-heal';
+export {
+  buildRoleSelector,
+  buildTextSelector,
+  buildLabelSelector,
+  buildPlaceholderSelector,
+} from './selector-utils';
+
 // Fixtures
 export { test, expect, createHealablePage } from './fixtures';
 

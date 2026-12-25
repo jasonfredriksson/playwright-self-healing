@@ -82,7 +82,7 @@ export interface SiblingInfo {
 
 /** Result of a healing attempt. */
 export interface HealingResult {
-  /** Whether healing was successful. */
+  /** Whether a replacement locator was applied (including review-tier heals). */
   healed: boolean;
   /** The new selector found by the healing engine (if healed). */
   newSelector: string | null;

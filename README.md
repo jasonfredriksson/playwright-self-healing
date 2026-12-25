@@ -121,7 +121,7 @@ On the first run, the framework snapshots every element. On subsequent runs, if 
     +----------------+
     | Score each     |    >= 75%  ->  Auto-heal + log
     | candidate by   |---
-    | similarity     |    50-74% ->  Flag for review
+    | similarity     |    50-74% ->  Apply, flag for review, continue
     |                |---
     +----------------+    < 50%  ->  Fail normally
 ```
@@ -172,7 +172,10 @@ export default defineConfig({
 | `verbose` | `boolean` | `false` | Print detailed healing info to console |
 | `domContextDepth` | `number` | `3` | Levels of parent/sibling context to capture |
 | `captureScreenshots` | `boolean` | `false` | Store element screenshots in snapshots |
-| `noHealPatterns` | `string[]` | `['assert','expect',...]` | Selector patterns that are never healed |
+| `noHealPatterns` | `string[]` | `['assert','expect',...]` | Whole-token selector patterns that are never healed |
+| `timeout` | `number` | `30000` | Max wait (ms) for a locator; action `timeout` options override this |
+| `probeTimeout` | `number` | `1000` | Fast initial lookup (ms) before healing a missing locator |
+| `failOnReview` | `boolean` | `false` | If `true`, review-tier heals are recorded and then fail the test |
 | `similarityWeights` | `object` | *(see above)* | Weight for each scoring dimension |
 
 ---
@@ -269,11 +272,15 @@ If too many locators break in a single test (`maxHealsPerTest`: 3) or across a r
 
 ### No-Heal Patterns
 
-Selectors containing words like "assert", "expect", or "verify" are never healed.
+Selectors whose tokens match words like "assert", "expect", or "verify" are never healed. Matching is token-aware: `#checkout-btn` is eligible for healing, while `#check-btn` and `[data-testid="assert-ok"]` are not. Patterns written as `/regex/flags` are treated as regular expressions.
 
 ### The Review Tier
 
-When confidence is between 50% and 75%, the heal is flagged as "needs review" rather than auto-applied. The test continues, but your team is alerted to verify the healing was appropriate.
+When confidence is between 50% and 75%, the replacement locator is applied, the event is flagged as "needs review", and the test continues. Your team is alerted to verify the healing was appropriate. Set `failOnReview: true` if CI should fail until those heals are confirmed.
+
+### Absence Queries
+
+`count()` and `isVisible()` follow Playwright semantics. If the original selector is missing and healing cannot find a replacement, `count()` returns `0` and `isVisible()` returns `false` instead of throwing.
 
 ---
 
@@ -373,7 +380,7 @@ The framework snapshots every element but can't heal anything yet. Tests run nor
 It's designed not to. Assertions are never healed. Confidence thresholds, the review tier, and heal limits add multiple layers of protection.
 
 **Q: Does it slow down my tests?**
-Negligibly. Snapshot capture adds ~5-10ms per element. Healing only triggers on failure.
+Negligibly. Snapshot capture adds ~5-10ms per element. Healing only triggers on failure, after a short `probeTimeout` (default 1s) rather than a fixed 5s wait.
 
 **Q: What about dynamic content?**
 Multi-dimensional scoring handles this. Even if an ID changes, text, structure, and position still identify the element.

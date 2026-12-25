@@ -13,7 +13,7 @@ Thanks for your interest in contributing! This document covers the development w
 2. **Install dependencies:**
    ```bash
    npm install
-   npx playwright install
+   npx playwright install chromium
    ```
 
 3. **Build:**
@@ -38,7 +38,12 @@ src/
 ├── healing-engine.ts     # Core healing orchestration
 ├── similarity.ts         # Element comparison and scoring
 ├── snapshot-store.ts     # SQLite persistence layer
+├── selector-utils.ts     # Playwright shorthand selector builders
+├── no-heal.ts            # Token-aware no-heal pattern matching
 └── reporter.ts           # Custom Playwright reporter
+tests/
+├── unit/                 # Vitest unit tests
+└── integration/          # Playwright healing integration tests
 ```
 
 ## Making Changes

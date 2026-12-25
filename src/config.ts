@@ -44,6 +44,24 @@ export interface HealingConfig {
 
   /** Categories of selectors that should NEVER be healed (e.g. assertion-related). */
   noHealPatterns: string[];
+
+  /**
+   * Maximum time (ms) to wait for a locator before giving up.
+   * Action methods may override this with their own `timeout` option.
+   */
+  timeout: number;
+
+  /**
+   * Fast initial lookup (ms) before attempting to heal a missing locator.
+   * Keeps broken selectors from waiting the full action timeout.
+   */
+  probeTimeout: number;
+
+  /**
+   * When true, review-tier heals are applied and recorded, then the test fails
+   * so CI can require a human to confirm the replacement.
+   */
+  failOnReview: boolean;
 }
 
 export interface SimilarityWeights {
@@ -86,6 +104,9 @@ export const DEFAULT_CONFIG: HealingConfig = {
     'check',
     'validate',
   ],
+  timeout: 30000,
+  probeTimeout: 1000,
+  failOnReview: false,
 };
 
 /**
