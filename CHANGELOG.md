@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Playwright integration tests covering real locator healing
 - CI installs Chromium and runs lint, build, and the new test suite
 - Dev dependency `@playwright/test` bumped to a release that can install Chromium on current GitHub `ubuntu-latest` runners
+- CI and `engines` now require Node.js 20+, matching Playwright 1.66 and `better-sqlite3` 12
 
 ## [1.0.0] - 2025-XX-XX
 
