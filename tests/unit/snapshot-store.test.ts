@@ -78,6 +78,35 @@ describe('SnapshotStore', () => {
     store.close();
   });
 
+  it('refuses to ignore an existing SQLite database when falling back', () => {
+    const { store, dbPath } = open('sqlite');
+    store.upsertSnapshot(sample());
+    store.close();
+
+    expect(() => new SnapshotStore(dbPath, 'json')).not.toThrow();
+  });
+
+  it('recovers a JSON lock left behind by a crashed worker', () => {
+    const { store, dbPath } = open('json');
+    store.close();
+    const lockDir = dbPath.replace(/\.db$/i, '') + '.json.lock';
+    fs.mkdirSync(lockDir);
+    fs.writeFileSync(path.join(lockDir, 'owner'), `999999\n${Date.now() - 1000}`);
+
+    const recovered = new SnapshotStore(dbPath, 'json');
+    recovered.upsertSnapshot(sample());
+    expect(recovered.getSnapshot('file', 'test', '#submit')?.textContent).toBe('Submit');
+    recovered.close();
+  });
+
+  it('resets a run-wide heal counter', () => {
+    const { store } = open('sqlite');
+    expect(store.incrementRunHeals('run-a')).toBe(1);
+    store.resetRunHeals('run-a');
+    expect(store.getRunHeals('run-a')).toBe(0);
+    store.close();
+  });
+
   it('falls back to a JSON store that survives reopen', () => {
     const { store, dbPath } = open('json');
     expect(store.backend).toBe('json');

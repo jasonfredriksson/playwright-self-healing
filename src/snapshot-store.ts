@@ -41,6 +41,10 @@ export class SnapshotStore {
       throw new Error(
         '[Self-Healing] SQLite storage was requested but neither better-sqlite3 nor node:sqlite could be loaded.'
       );
+    } else if (storage === 'auto' && fs.existsSync(dbPath)) {
+      throw new Error(
+        `[Self-Healing] Found existing SQLite snapshots at ${dbPath}, but neither better-sqlite3 nor node:sqlite could be loaded. Refusing to ignore that database and fall back to JSON.`
+      );
     } else {
       this.backend = 'json';
       this.json = new JsonSnapshotBackend(dbPath);
@@ -313,6 +317,14 @@ export class SnapshotStore {
       ON CONFLICT(run_id) DO UPDATE SET heal_count = heal_count + 1
     `).run(runId);
     return this.getRunHeals(runId);
+  }
+
+  resetRunHeals(runId: string): void {
+    if (this.json) {
+      this.json.resetRunHeals(runId);
+      return;
+    }
+    this.db!.prepare('DELETE FROM heal_runs WHERE run_id = ?').run(runId);
   }
 
   getRunHeals(runId: string): number {

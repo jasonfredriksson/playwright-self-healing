@@ -151,6 +151,14 @@ export class JsonSnapshotBackend {
     return this.withLock(() => this.read().runHeals[runId] || 0);
   }
 
+  resetRunHeals(runId: string): void {
+    this.withLock(() => {
+      const data = this.read();
+      delete data.runHeals[runId];
+      this.write(data);
+    });
+  }
+
   close(): void {
     // File store holds no persistent handle.
   }
@@ -166,7 +174,7 @@ export class JsonSnapshotBackend {
   private write(data: JsonStoreData): void {
     const tmp = `${this.filePath}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-    fs.renameSync(tmp, this.filePath);
+    replaceFile(tmp, this.filePath);
   }
 
   private withLock<T>(fn: () => T): T {
@@ -174,9 +182,18 @@ export class JsonSnapshotBackend {
     while (true) {
       try {
         fs.mkdirSync(this.lockDir);
+        fs.writeFileSync(path.join(this.lockDir, 'owner'), `${process.pid}\n${Date.now()}`);
         break;
       } catch (error: any) {
         if (error?.code !== 'EEXIST') throw error;
+        if (isStaleLock(this.lockDir)) {
+          try {
+            fs.rmSync(this.lockDir, { recursive: true, force: true });
+          } catch {
+            // Another worker may already be recovering the lock.
+          }
+          continue;
+        }
         if (Date.now() - started > 5000) {
           throw new Error(`[Self-Healing] Timed out waiting for JSON snapshot lock at ${this.lockDir}`);
         }
@@ -188,11 +205,52 @@ export class JsonSnapshotBackend {
       return fn();
     } finally {
       try {
-        fs.rmdirSync(this.lockDir);
+        fs.rmSync(this.lockDir, { recursive: true, force: true });
       } catch {
         // Lock cleanup should not hide the original result.
       }
     }
+  }
+}
+
+function replaceFile(from: string, to: string): void {
+  try {
+    fs.renameSync(from, to);
+  } catch {
+    // Windows cannot rename over an existing file.
+    fs.copyFileSync(from, to);
+    fs.unlinkSync(from);
+  }
+}
+
+function isStaleLock(lockDir: string): boolean {
+  try {
+    const owner = fs.readFileSync(path.join(lockDir, 'owner'), 'utf8').trim().split('\n');
+    const pid = Number(owner[0]);
+    const createdAt = Number(owner[1]);
+    if (Number.isFinite(pid) && pid > 0 && !isPidAlive(pid)) {
+      return true;
+    }
+    if (Number.isFinite(createdAt) && Date.now() - createdAt > 30000) {
+      return true;
+    }
+    return false;
+  } catch {
+    try {
+      const stat = fs.statSync(lockDir);
+      return Date.now() - stat.mtimeMs > 30000;
+    } catch {
+      return true;
+    }
+  }
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
   }
 }
 
