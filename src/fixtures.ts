@@ -23,6 +23,7 @@ import { HealingEngine } from './healing-engine';
 import { SnapshotStore } from './snapshot-store';
 import { createConfig, HealingConfig } from './config';
 import { normalizeTestFile } from './paths';
+import { getRunId } from './run-id';
 
 export type HealingFixtures = {
   /** A Page wrapper with self-healing locator capabilities. */
@@ -44,6 +45,7 @@ export const test = base.extend<HealingFixtures, HealingWorkerFixtures>({
   healingStore: [async ({ healingConfig }, use) => {
     const config = createConfig(healingConfig);
     const store = new SnapshotStore(config.dbPath, config.storage);
+    getRunId(config.dbPath);
     await use(store);
     store.close();
   }, { scope: 'worker' }],

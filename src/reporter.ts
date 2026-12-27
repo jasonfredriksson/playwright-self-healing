@@ -63,7 +63,8 @@ export class SelfHealingReporter implements Reporter {
     if (!fs.existsSync(this.outputDir)) {
       fs.mkdirSync(this.outputDir, { recursive: true });
     }
-    writeRunId(path.isAbsolute(this.dbPath) ? this.dbPath : path.join(config.rootDir, this.dbPath));
+    const dbPath = path.isAbsolute(this.dbPath) ? this.dbPath : path.join(config.rootDir, this.dbPath);
+    writeRunId(dbPath);
   }
 
   onTestBegin(test: TestCase, _result: TestResult) {
