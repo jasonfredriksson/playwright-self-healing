@@ -1,6 +1,6 @@
 # Basic Usage Example
 
-This example demonstrates how to integrate `playwright-self-healing` into an existing Playwright test suite.
+This example demonstrates how to integrate PSH (`playwright-self-healing`) into an existing Playwright test suite.
 
 ## Setup
 

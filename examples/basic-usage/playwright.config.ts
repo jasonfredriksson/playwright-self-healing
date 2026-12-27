@@ -1,4 +1,5 @@
-import { defineConfig, devices } from '@playwright/test';
+import { devices } from '@playwright/test';
+import { defineConfig } from 'playwright-self-healing/fixtures';
 
 export default defineConfig({
   testDir: './tests',

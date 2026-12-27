@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-27
+
+This release prepares the first npm publish after `1.0.0`. GitHub already contained the unpublished `1.1.0` trust fixes; `1.2.0` adds the review fixes on top of that work. The version is a minor bump because public APIs stay compatible, while several healing defaults are stricter so real bugs are less likely to be masked.
+
+### Fixed
+- `getByLabel()`, `getByPlaceholder()`, `getByRole()`, `getByText()`, and `getByTestId()` now call Playwright's native locator APIs instead of synthetic selector strings such as `label=Email`
+- Healed CSS selectors escape IDs, class names, and attribute values, and are accepted only when they uniquely match one element
+- Empty text and empty attribute maps no longer award a free perfect score, and an element's own class list is compared
+- Ambiguous heals, where the top two candidates are closer than `minAmbiguityMargin`, are rejected
+- `count()`, `isVisible()`, and `isHidden()` no longer heal by default, so absence checks cannot latch onto a similar remaining element
+- Locator resolution waits the action timeout before healing, so a slow-loading original element is not replaced by a lookalike
+- Strict-mode violations are rethrown instead of being treated as missing elements
+- Snapshot keys use portable paths relative to the working directory, with a fallback lookup for older absolute-path keys
+- Healing a locator updates the original snapshot instead of writing an orphan row for the generated selector
+- Visual scoring uses the recorded viewport and document-relative coordinates
+- Candidate scanning skips hidden nodes, ranks relevant matches before the cap, and walks open shadow roots
+- Worker fixtures close SQLite connections, honor per-project `healingConfig`, and enforce `maxHealsPerRun` across workers
+- `createHealablePage()` exposes `dispose()` so standalone callers can close the store
+- Reporter retries no longer inflate the test count, empty runs rewrite stale reports, and HTML output includes the healing explanation
+- Sensitive snapshot values such as password fields, tokens, and auth query strings are redacted by default
+
+### Added
+- Locator chaining: `first()`, `last()`, `nth()`, `filter()`, nested `locator()` / `getBy*()`
+- `getByAltText()`, `getByTitle()`, `frameLocator()`, `clear()`, `pressSequentially()`, `waitFor()`, `setInputFiles()`, and `all()`
+- Config options: `fastHeal`, `healAbsenceQueries`, `minAmbiguityMargin`, `maxCandidates`, `storage`, `redactSensitiveData`, `healingLogLimit`
+- `defineConfig()` and `defineHealingConfig()` helpers for typed Playwright configs
+- Dual CommonJS and ESM package builds
+- JSON snapshot storage fallback when SQLite cannot be loaded
+- Playwright Page Object Model browser tests, plus Firefox and WebKit smoke coverage
+
+### Changed
+- Default healing waits for the configured `timeout` before searching for a replacement. Set `fastHeal: true` to restore the 1.1.0 probe-then-heal timing
+- `captureScreenshots` is deprecated and ignored. Existing configs continue to load
+- `better-sqlite3` is an optional dependency. Existing `.healing-data/snapshots.db` files are still used when SQLite is available
+- Documentation introduces the library as PSH while keeping the npm package name `playwright-self-healing`
+
+### Migration
+- Re-run tests once after upgrading so snapshots are rewritten with portable keys, redacted attributes, and viewport metadata. Older snapshots are still read when possible
+- If CI depended on `count()` or `isVisible()` healing a missing element, pass `healAbsenceQueries: true`
+- If a suite depended on healing after the 1 second probe, pass `fastHeal: true` or lower the action `timeout`
+- Call `healable.dispose()` after `createHealablePage()` in standalone scripts
+- Do not commit `.healing-data/` and avoid uploading it from environments that contain secrets
+
 ## [1.1.0] - 2026-12-25
 
 ### Fixed
@@ -16,14 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `timeout`, `probeTimeout`, and `failOnReview` configuration options
-- Opt-in strict mode: `failOnReview: true` applies/records a review-tier heal and then fails the test
+- Opt-in strict mode: `failOnReview: true` records a review-tier heal and fails the test before the action runs
 - Vitest unit tests for similarity scoring, confidence tiers, `noHealPatterns`, RegExp selectors, absence queries, and timeout defaults
 - Playwright integration tests covering real locator healing
 - CI installs Chromium and runs lint, build, and the new test suite
 - Dev dependency `@playwright/test` bumped to a release that can install Chromium on current GitHub `ubuntu-latest` runners
 - CI and `engines` now require Node.js 20+, matching Playwright 1.66 and `better-sqlite3` 12
 
-## [1.0.0] - 2025-XX-XX
+## [1.0.0] - 2026-06-08
 
 ### Added
 - Core self-healing engine with six-dimension similarity scoring

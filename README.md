@@ -1,12 +1,17 @@
-# 🩹 playwright-self-healing
+# 🩹 PSH (`playwright-self-healing`)
 
 [![CI](https://github.com/jasonfredriksson/playwright-self-healing/actions/workflows/ci.yml/badge.svg)](https://github.com/jasonfredriksson/playwright-self-healing/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/playwright-self-healing.svg)](https://www.npmjs.com/package/playwright-self-healing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-**Self-healing locator framework for [Playwright](https://playwright.dev/).** Automatically recovers from broken selectors using intelligent DOM comparison — while ensuring real bugs are never masked.
+**PSH is a self-healing locator framework for [Playwright](https://playwright.dev/).** The npm package name is `playwright-self-healing`. It automatically recovers from broken selectors using intelligent DOM comparison — while ensuring real bugs are never masked.
 
-When your UI changes and selectors break, this framework finds the correct element by comparing six dimensions of similarity against stored snapshots. It heals what it can, flags what it's unsure about, and fails on what it should.
+When your UI changes and selectors break, PSH finds the correct element by comparing six dimensions of similarity against stored snapshots. It heals what it can, flags what it's unsure about, and fails on what it should.
+
+## Requirements
+
+- Node.js 20 or newer
+- `@playwright/test` 1.40 or newer
 
 ---
 
@@ -48,14 +53,15 @@ This creates the snapshot database and adds `.healing-data/` to your `.gitignore
 In your `playwright.config.ts`:
 
 ```typescript
-import { defineConfig } from '@playwright/test';
+import { defineConfig } from 'playwright-self-healing/fixtures';
 
 export default defineConfig({
   reporter: [
     ['html'],
     ['playwright-self-healing/reporter'],
   ],
-  // ... rest of your config
+  // Optional reporter output directory:
+  // ['playwright-self-healing/reporter', { outputDir: '.healing-data/reports' }],
 });
 ```
 
@@ -98,11 +104,12 @@ On the first run, the framework snapshots every element. On subsequent runs, if 
             |
             v
     +----------------+
-    | Try original   |--- Found --->  Snapshot for future healing
-    | selector       |                          Done
+    | Wait for the   |--- Found --->  Snapshot for future healing
+    | original       |                          Done
+    | selector       |
     +-------+--------+
             |
-          Not found
+     Timeout / missing
             |
             v
     +----------------+
@@ -123,7 +130,7 @@ On the first run, the framework snapshots every element. On subsequent runs, if 
     | candidate by   |---
     | similarity     |    50-74% ->  Apply, flag for review, continue
     |                |---
-    +----------------+    < 50%  ->  Fail normally
+    +----------------+    < 50% or ambiguous ->  Fail normally
 ```
 
 ### Similarity Scoring
@@ -148,13 +155,16 @@ All weights are configurable per your application's characteristics.
 Pass configuration through `playwright.config.ts`:
 
 ```typescript
+import { defineConfig } from 'playwright-self-healing/fixtures';
+import { defineHealingConfig } from 'playwright-self-healing';
+
 export default defineConfig({
   use: {
-    healingConfig: {
+    healingConfig: defineHealingConfig({
       confidenceThreshold: 0.80,
       maxHealsPerTest: 2,
       verbose: true,
-    },
+    }),
   },
 });
 ```
@@ -171,12 +181,20 @@ export default defineConfig({
 | `dbPath` | `string` | `.healing-data/snapshots.db` | SQLite database location |
 | `verbose` | `boolean` | `false` | Print detailed healing info to console |
 | `domContextDepth` | `number` | `3` | Levels of parent/sibling context to capture |
-| `captureScreenshots` | `boolean` | `false` | Store element screenshots in snapshots |
 | `noHealPatterns` | `string[]` | `['assert','expect',...]` | Whole-token selector patterns that are never healed |
 | `timeout` | `number` | `30000` | Max wait (ms) for a locator; action `timeout` options override this |
-| `probeTimeout` | `number` | `1000` | Fast initial lookup (ms) before healing a missing locator |
-| `failOnReview` | `boolean` | `false` | If `true`, review-tier heals are recorded and then fail the test |
+| `probeTimeout` | `number` | `1000` | Fast lookup (ms) used only when `fastHeal` is `true` |
+| `failOnReview` | `boolean` | `false` | If `true`, review-tier heals are recorded and the test fails before the action runs |
+| `fastHeal` | `boolean` | `false` | If `true`, healing may start after `probeTimeout` instead of waiting the full timeout |
+| `healAbsenceQueries` | `boolean` | `false` | If `true`, `count()` / `isVisible()` / `isHidden()` may heal a missing locator |
+| `minAmbiguityMargin` | `number` | `0.05` | Reject a heal when the top two candidates are closer than this margin |
+| `maxCandidates` | `number` | `200` | Maximum candidates scored after visibility and relevance prefiltering |
+| `storage` | `'auto' \| 'sqlite' \| 'json'` | `'auto'` | Prefer SQLite and fall back to JSON if SQLite cannot be loaded |
+| `redactSensitiveData` | `boolean` | `true` | Redact password values, tokens, and auth query strings in snapshots |
+| `healingLogLimit` | `number` | `5000` | Maximum healing log rows retained in storage |
 | `similarityWeights` | `object` | *(see above)* | Weight for each scoring dimension |
+
+`captureScreenshots` is deprecated and ignored. Existing configs that still set it continue to load.
 
 ---
 
@@ -204,6 +222,9 @@ healablePage.getByTestId('login-btn')
 healablePage.getByText('Click me')
 healablePage.getByLabel('Email')
 healablePage.getByPlaceholder('Enter email')
+healablePage.getByAltText('Company logo')
+healablePage.getByTitle('Close')
+healablePage.locator('table').getByRole('button', { name: 'Delete' }).first()
 ```
 
 #### `healableLocator.resolved()`
@@ -237,6 +258,9 @@ const healable = createHealablePage(page, {
   testName: 'my test',
   config: { verbose: true, confidenceThreshold: 0.80 },
 });
+
+// Close the SQLite/JSON store when the standalone page is no longer needed.
+healable.dispose();
 ```
 
 ### Direct API Access
@@ -276,11 +300,11 @@ Selectors whose tokens match words like "assert", "expect", or "verify" are neve
 
 ### The Review Tier
 
-When confidence is between 50% and 75%, the replacement locator is applied, the event is flagged as "needs review", and the test continues. Your team is alerted to verify the healing was appropriate. Set `failOnReview: true` if CI should fail until those heals are confirmed.
+When confidence is between 50% and 75%, the replacement locator is applied, the event is flagged as "needs review", and the test continues. Your team is alerted to verify the healing was appropriate. Set `failOnReview: true` if CI should record the review-tier heal and fail before the action runs.
 
 ### Absence Queries
 
-`count()` and `isVisible()` follow Playwright semantics. If the original selector is missing and healing cannot find a replacement, `count()` returns `0` and `isVisible()` returns `false` instead of throwing.
+`count()`, `isVisible()`, and `isHidden()` follow Playwright semantics and do **not** heal by default. If `#deleted-row` is gone, `count()` returns `0` even when a similar row is still on the page. Set `healAbsenceQueries: true` only if a query should search for a replacement.
 
 ---
 
@@ -324,6 +348,8 @@ Machine-readable report at `.healing-data/reports/healing-report.json` for CI in
 
 ### Failing CI on Review-Needed Heals
 
+Set `failOnReview: true` in `healingConfig` so a review-tier heal fails the test immediately. You can also inspect the JSON report:
+
 ```bash
 REVIEWS=$(jq '.summary.reviewNeeded' .healing-data/reports/healing-report.json 2>/dev/null || echo "0")
 if [ "$REVIEWS" -gt "0" ]; then
@@ -331,6 +357,8 @@ if [ "$REVIEWS" -gt "0" ]; then
   exit 1
 fi
 ```
+
+Do not upload `.healing-data/` from environments that contain credentials or personal data. Snapshots redact common secrets by default, but the directory is still local test state.
 
 ---
 
@@ -380,13 +408,16 @@ The framework snapshots every element but can't heal anything yet. Tests run nor
 It's designed not to. Assertions are never healed. Confidence thresholds, the review tier, and heal limits add multiple layers of protection.
 
 **Q: Does it slow down my tests?**
-Negligibly. Snapshot capture adds ~5-10ms per element. Healing only triggers on failure, after a short `probeTimeout` (default 1s) rather than a fixed 5s wait.
+Negligibly on the passing path. Snapshot capture adds a few milliseconds per element. By default, healing starts only after the locator timeout so slow-loading elements are not replaced. Set `fastHeal: true` if you prefer the older probe-then-heal timing.
 
 **Q: What about dynamic content?**
 Multi-dimensional scoring handles this. Even if an ID changes, text, structure, and position still identify the element.
 
 **Q: Can I migrate incrementally?**
 Yes. Change the import in individual test files. Tests using the regular `page` fixture continue working unchanged.
+
+**Q: Where are snapshots stored?**
+By default PSH writes `.healing-data/snapshots.db`. If SQLite cannot be loaded, it falls back to a JSON file beside that path. Existing SQLite databases keep working when `better-sqlite3` or Node's `node:sqlite` is available.
 
 ---
 
