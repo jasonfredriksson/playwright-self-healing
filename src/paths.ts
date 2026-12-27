@@ -25,9 +25,13 @@ export function normalizeTestFile(testFile: string, cwd: string = process.cwd())
 
 export function snapshotLookupFiles(testFile: string, cwd: string = process.cwd()): string[] {
   const portable = normalizeTestFile(testFile, cwd);
-  const candidates = [portable];
-  if (testFile !== portable) candidates.push(testFile);
-  const slashSwapped = testFile.replace(/\\/g, '/');
-  if (!candidates.includes(slashSwapped)) candidates.push(slashSwapped);
-  return candidates;
+  const absolute = path.isAbsolute(testFile) ? testFile : path.resolve(cwd, portable || testFile);
+  const candidates = [
+    portable,
+    testFile,
+    absolute,
+    absolute.replace(/\\/g, '/'),
+    testFile.replace(/\\/g, '/'),
+  ];
+  return [...new Set(candidates.filter(Boolean))];
 }

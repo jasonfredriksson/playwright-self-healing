@@ -18,6 +18,7 @@ import { computeParsedSimilarity, compareTextContent, parseSnapshot } from './si
 import { selectorMatchesAnyNoHealPattern } from './no-heal';
 import { similarTagsFor } from './tag-groups';
 import { normalizeTestFile, snapshotLookupFiles } from './paths';
+import { snapshotLookupSelectors } from './selector-utils';
 import { redactAttributes, redactText } from './redact';
 import { getRunId } from './run-id';
 import {
@@ -51,6 +52,7 @@ export class HealingEngine {
   resetRunCounter(): void {
     this.healCountThisTest = 0;
     this.capturedThisTest.clear();
+    this.store.resetRunHeals(getRunId(this.config.dbPath));
   }
 
   /** Get current heal counts for limit checking. */
@@ -395,8 +397,10 @@ export class HealingEngine {
 
   private findSnapshot(testFile: string, testName: string, selector: string): ElementSnapshot | null {
     for (const file of snapshotLookupFiles(testFile)) {
-      const snapshot = this.store.getSnapshot(file, testName, selector);
-      if (snapshot) return snapshot;
+      for (const key of snapshotLookupSelectors(selector)) {
+        const snapshot = this.store.getSnapshot(file, testName, key);
+        if (snapshot) return snapshot;
+      }
     }
     return null;
   }

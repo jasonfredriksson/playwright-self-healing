@@ -140,3 +140,65 @@ export function buildLabelSelector(label: string | RegExp): string {
 export function buildPlaceholderSelector(placeholder: string | RegExp): string {
   return describePlaceholder(placeholder).key;
 }
+
+/**
+ * Snapshot keys written by 1.0.0 and 1.1.0 used Playwright-style selector
+ * strings. Look those up when a 1.2.0 canonical key misses.
+ */
+export function snapshotLookupSelectors(selector: string): string[] {
+  const keys = [selector];
+  const legacy = toLegacySelector(selector);
+  if (legacy && !keys.includes(legacy)) keys.push(legacy);
+  return keys;
+}
+
+function toLegacySelector(selector: string): string | null {
+  const role = selector.match(/^getByRole\(("(?:\\.|[^"\\])*")(?:, name=(.+?))?(, exact=true)?\)$/);
+  if (role) {
+    const name = role[2];
+    const exact = Boolean(role[3]);
+    let legacy = `role=${JSON.parse(role[1])}`;
+    if (name) {
+      legacy += name.startsWith('/')
+        ? `[name=${name}]`
+        : `[name=${quoteLegacy(JSON.parse(name))}${exact ? 's' : ''}]`;
+    }
+    return legacy;
+  }
+
+  const text = selector.match(/^getByText\((.+?)(?:, exact=true)?\)$/);
+  if (text) {
+    const value = text[1];
+    const exact = selector.endsWith(', exact=true)');
+    if (value.startsWith('/')) return `text=${value}`;
+    return exact ? `text=${quoteLegacy(JSON.parse(value))}` : `text=${JSON.parse(value)}`;
+  }
+
+  const label = selector.match(/^getByLabel\((.+?)(?:, exact=true)?\)$/);
+  if (label) {
+    const value = label[1];
+    return value.startsWith('/') ? `label=${value}` : `label=${JSON.parse(value)}`;
+  }
+
+  const placeholder = selector.match(/^getByPlaceholder\((.+?)(?:, exact=true)?\)$/);
+  if (placeholder) {
+    const value = placeholder[1];
+    return value.startsWith('/')
+      ? `[placeholder=${value}]`
+      : `[placeholder=${quoteLegacy(JSON.parse(value))}]`;
+  }
+
+  const testId = selector.match(/^getByTestId\((.+)\)$/);
+  if (testId) {
+    const value = testId[1];
+    return value.startsWith('/')
+      ? `[data-testid=${value}]`
+      : `[data-testid=${quoteLegacy(JSON.parse(value))}]`;
+  }
+
+  return null;
+}
+
+function quoteLegacy(value: string): string {
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
