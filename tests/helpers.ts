@@ -30,6 +30,7 @@ export async function createHarness(
   const config = createConfig({
     dbPath,
     probeTimeout: 250,
+    healGraceTimeout: 200,
     timeout: 1500,
     verbose: false,
     ...overrides,

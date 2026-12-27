@@ -241,13 +241,20 @@ export class HealableLocator {
     const timeout = this.actionTimeout(options);
     const locator = this.currentLocator();
     const started = Date.now();
-    const initialWait = this.config.fastHeal
-      ? Math.min(this.config.probeTimeout, timeout)
-      : timeout;
+    const probeWait = Math.min(this.config.probeTimeout, timeout);
 
-    if (await this.waitForAttached(locator, initialWait)) {
+    if (await this.waitForAttached(locator, probeWait)) {
       await this.snapshot(locator, this.descriptor.key);
       return locator;
+    }
+
+    if (!this.config.fastHeal) {
+      const remainingAfterProbe = Math.max(0, timeout - (Date.now() - started));
+      const graceWait = Math.min(this.config.healGraceTimeout, remainingAfterProbe);
+      if (graceWait > 0 && (await this.waitForAttached(locator, graceWait))) {
+        await this.snapshot(locator, this.descriptor.key);
+        return locator;
+      }
     }
 
     const healed = await this.tryHeal();
@@ -261,12 +268,10 @@ export class HealableLocator {
       return healed;
     }
 
-    if (this.config.fastHeal) {
-      const remaining = Math.max(0, timeout - (Date.now() - started));
-      if (remaining > 0 && (await this.waitForAttached(locator, remaining))) {
-        await this.snapshot(locator, this.descriptor.key);
-        return locator;
-      }
+    const remaining = Math.max(0, timeout - (Date.now() - started));
+    if (remaining > 0 && (await this.waitForAttached(locator, remaining))) {
+      await this.snapshot(locator, this.descriptor.key);
+      return locator;
     }
 
     if (!this.config.enabled) {

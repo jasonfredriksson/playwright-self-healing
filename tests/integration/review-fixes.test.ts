@@ -75,7 +75,7 @@ describe('review regressions', () => {
   });
 
   it('waits for a slow original element instead of healing to a similar node', async () => {
-    harness = await createHarness({ timeout: 2000, probeTimeout: 150 }, 'slow original');
+    harness = await createHarness({ timeout: 2000, probeTimeout: 150, healGraceTimeout: 1000 }, 'slow original');
     await setHtml(harness.page, `<button id="target-btn" type="button">Continue</button>`);
     await harness.healable.locator('#target-btn').click();
 

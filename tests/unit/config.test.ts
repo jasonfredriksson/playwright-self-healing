@@ -27,5 +27,6 @@ describe('healing config', () => {
     expect(config.captureScreenshots).toBe(false);
     expect(DEFAULT_CONFIG.healAbsenceQueries).toBe(false);
     expect(DEFAULT_CONFIG.fastHeal).toBe(false);
+    expect(DEFAULT_CONFIG.healGraceTimeout).toBe(2000);
   });
 });

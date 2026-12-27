@@ -57,11 +57,15 @@ export interface HealingConfig {
   timeout: number;
 
   /**
-   * Fast initial lookup (ms) before attempting to heal a missing locator.
-   * Used only when `fastHeal` is true. Otherwise the full `timeout` is honored
-   * so slow-loading elements are not replaced by a similar node.
+   * Fast initial lookup (ms) before considering a locator missing.
    */
   probeTimeout: number;
+
+  /**
+   * Extra wait (ms) after `probeTimeout` for a slow-loading original locator
+   * before healing starts. Ignored when `fastHeal` is true.
+   */
+  healGraceTimeout: number;
 
   /**
    * When true, review-tier heals are recorded and the test fails *before*
@@ -70,9 +74,9 @@ export interface HealingConfig {
   failOnReview: boolean;
 
   /**
-   * When true, healing may start after `probeTimeout` even if the original
-   * locator could still appear. Default false: wait the full action timeout
-   * first, matching Playwright's own waiting semantics.
+   * When true, healing may start immediately after `probeTimeout`.
+   * Default false: wait `healGraceTimeout` as well so slow-loading elements
+   * still have a chance to appear.
    */
   fastHeal: boolean;
 
@@ -146,6 +150,7 @@ export const DEFAULT_CONFIG: HealingConfig = {
   ],
   timeout: 30000,
   probeTimeout: 1000,
+  healGraceTimeout: 2000,
   failOnReview: false,
   fastHeal: false,
   healAbsenceQueries: false,
