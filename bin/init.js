@@ -29,12 +29,21 @@ if (!fs.existsSync(dataDir)) {
   console.log(`✓  ${HEALING_DIR}/ already exists`);
 }
 
-// 2. Initialize the SQLite database
+// 2. Initialize the SQLite database when a SQLite driver is available.
 try {
-  const Database = require('better-sqlite3');
+  let db;
+  try {
+    const Database = require('better-sqlite3');
+    db = new Database(path.join(dataDir, DB_FILE));
+    db.pragma('journal_mode = WAL');
+    db.pragma('busy_timeout = 5000');
+  } catch {
+    const { DatabaseSync } = require('node:sqlite');
+    db = new DatabaseSync(path.join(dataDir, DB_FILE));
+    db.exec('PRAGMA journal_mode = WAL');
+    db.exec('PRAGMA busy_timeout = 5000');
+  }
   const dbPath = path.join(dataDir, DB_FILE);
-  const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
   db.exec(`
     CREATE TABLE IF NOT EXISTS element_snapshots (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -68,12 +77,16 @@ try {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_healing_test ON healing_log(test_file, test_name);
+    CREATE TABLE IF NOT EXISTS heal_runs (
+      run_id TEXT PRIMARY KEY,
+      heal_count INTEGER NOT NULL DEFAULT 0
+    );
   `);
   db.close();
   console.log(`✅ Database initialized at ${HEALING_DIR}/${DB_FILE}`);
 } catch (err) {
-  console.error(`❌ Failed to initialize database: ${err.message}`);
-  console.log('   Make sure better-sqlite3 is installed: npm install better-sqlite3');
+  console.warn(`⚠️  SQLite could not be initialized: ${err.message}`);
+  console.log('   PSH will fall back to JSON snapshot storage at runtime.');
 }
 
 // 3. Add .healing-data to .gitignore if not already there

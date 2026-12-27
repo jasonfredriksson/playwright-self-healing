@@ -1,33 +1,55 @@
 /**
- * Snapshot Store — SQLite-backed storage for element snapshots.
+ * Snapshot Store — persistence for element snapshots.
  *
- * Stores the last-known-good state of every element interacted with
- * during passing tests. Used by the healing engine to find matching
- * candidates when locators fail.
+ * Prefers SQLite so existing `.healing-data/snapshots.db` files keep working
+ * and parallel Playwright workers can share WAL mode. If native SQLite cannot
+ * be loaded, a locked JSON file store is used instead.
  */
 
-import Database from 'better-sqlite3';
 import * as path from 'path';
 import * as fs from 'fs';
+import { StorageBackend } from './config';
+import { JsonSnapshotBackend } from './json-store';
+import { openSqliteDatabase, SqliteDatabase, SqliteStatement } from './sqlite-backend';
 import { ElementSnapshot } from './types';
 
 export class SnapshotStore {
-  private db: Database.Database;
+  private db: SqliteDatabase | null = null;
+  private json: JsonSnapshotBackend | null = null;
+  private upsertStmt: SqliteStatement | null = null;
+  private getStmt: SqliteStatement | null = null;
+  private logStmt: SqliteStatement | null = null;
+  readonly backend: 'sqlite' | 'json';
 
-  constructor(dbPath: string) {
+  constructor(dbPath: string, storage: StorageBackend = 'auto') {
     const dir = path.dirname(dbPath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    this.db = new Database(dbPath);
-    this.db.pragma('journal_mode = WAL');
-    this.db.pragma('foreign_keys = ON');
-    this.initialize();
+    if (storage !== 'json') {
+      this.db = openSqliteDatabase(dbPath);
+    }
+
+    if (this.db) {
+      this.backend = 'sqlite';
+      this.db.pragma('journal_mode = WAL');
+      this.db.pragma('busy_timeout = 5000');
+      this.db.pragma('foreign_keys = ON');
+      this.initializeSqlite();
+    } else if (storage === 'sqlite') {
+      throw new Error(
+        '[Self-Healing] SQLite storage was requested but neither better-sqlite3 nor node:sqlite could be loaded.'
+      );
+    } else {
+      this.backend = 'json';
+      this.json = new JsonSnapshotBackend(dbPath);
+    }
   }
 
-  /** Create the schema if it doesn't exist. */
-  private initialize(): void {
+  private initializeSqlite(): void {
+    if (!this.db) return;
+
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS element_snapshots (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -68,118 +90,87 @@ export class SnapshotStore {
 
       CREATE INDEX IF NOT EXISTS idx_healing_test
         ON healing_log(test_file, test_name);
+
+      CREATE TABLE IF NOT EXISTS heal_runs (
+        run_id TEXT PRIMARY KEY,
+        heal_count INTEGER NOT NULL DEFAULT 0
+      );
     `);
-  }
 
-  /**
-   * Generate a unique snapshot key from test context and selector.
-   */
-  static makeKey(testFile: string, testName: string, selector: string): string {
-    return `${testFile}::${testName}::${selector}`;
-  }
-
-  /**
-   * Save or update an element snapshot.
-   * Called when a locator succeeds (to keep the store current).
-   */
-  upsertSnapshot(snapshot: ElementSnapshot): void {
-    const stmt = this.db.prepare(`
+    this.upsertStmt = this.db.prepare(`
       INSERT INTO element_snapshots (
         snapshot_key, test_file, test_name, original_selector,
         tag_name, text_content, attributes, dom_context,
         bounding_box, aria_role, aria_label, captured_at, resolved_selector
-      ) VALUES (
-        @snapshotKey, @testFile, @testName, @originalSelector,
-        @tagName, @textContent, @attributes, @domContext,
-        @boundingBox, @ariaRole, @ariaLabel, @capturedAt, @resolvedSelector
-      )
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(snapshot_key) DO UPDATE SET
-        tag_name = @tagName,
-        text_content = @textContent,
-        attributes = @attributes,
-        dom_context = @domContext,
-        bounding_box = @boundingBox,
-        aria_role = @ariaRole,
-        aria_label = @ariaLabel,
-        captured_at = @capturedAt,
-        resolved_selector = @resolvedSelector
+        tag_name = excluded.tag_name,
+        text_content = excluded.text_content,
+        attributes = excluded.attributes,
+        dom_context = excluded.dom_context,
+        bounding_box = excluded.bounding_box,
+        aria_role = excluded.aria_role,
+        aria_label = excluded.aria_label,
+        captured_at = excluded.captured_at,
+        resolved_selector = excluded.resolved_selector
     `);
-
-    stmt.run({
-      snapshotKey: snapshot.snapshotKey,
-      testFile: snapshot.testFile,
-      testName: snapshot.testName,
-      originalSelector: snapshot.originalSelector,
-      tagName: snapshot.tagName,
-      textContent: snapshot.textContent,
-      attributes: snapshot.attributes,
-      domContext: snapshot.domContext,
-      boundingBox: snapshot.boundingBox,
-      ariaRole: snapshot.ariaRole,
-      ariaLabel: snapshot.ariaLabel,
-      capturedAt: snapshot.capturedAt,
-      resolvedSelector: snapshot.resolvedSelector,
-    });
+    this.getStmt = this.db.prepare('SELECT * FROM element_snapshots WHERE snapshot_key = ?');
+    this.logStmt = this.db.prepare(`
+      INSERT INTO healing_log (
+        test_file, test_name, original_selector, healed_selector,
+        confidence, needs_review, healed, explanation, score_breakdown, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
   }
 
-  /**
-   * Retrieve the last-known-good snapshot for a given selector in a test.
-   */
+  static makeKey(testFile: string, testName: string, selector: string): string {
+    return `${testFile}::${testName}::${selector}`;
+  }
+
+  upsertSnapshot(snapshot: ElementSnapshot): void {
+    if (this.json) {
+      this.json.upsertSnapshot(snapshot);
+      return;
+    }
+
+    this.upsertStmt!.run(
+      snapshot.snapshotKey,
+      snapshot.testFile,
+      snapshot.testName,
+      snapshot.originalSelector,
+      snapshot.tagName,
+      snapshot.textContent,
+      snapshot.attributes,
+      snapshot.domContext,
+      snapshot.boundingBox,
+      snapshot.ariaRole,
+      snapshot.ariaLabel,
+      snapshot.capturedAt,
+      snapshot.resolvedSelector
+    );
+  }
+
   getSnapshot(testFile: string, testName: string, selector: string): ElementSnapshot | null {
     const key = SnapshotStore.makeKey(testFile, testName, selector);
-    const row = this.db.prepare(
-      'SELECT * FROM element_snapshots WHERE snapshot_key = ?'
-    ).get(key) as any;
+    if (this.json) {
+      return this.json.getSnapshot(key);
+    }
 
-    if (!row) return null;
-
-    return {
-      id: row.id,
-      snapshotKey: row.snapshot_key,
-      testFile: row.test_file,
-      testName: row.test_name,
-      originalSelector: row.original_selector,
-      tagName: row.tag_name,
-      textContent: row.text_content,
-      attributes: row.attributes,
-      domContext: row.dom_context,
-      boundingBox: row.bounding_box,
-      ariaRole: row.aria_role,
-      ariaLabel: row.aria_label,
-      capturedAt: row.captured_at,
-      resolvedSelector: row.resolved_selector,
-    };
+    const row = this.getStmt!.get(key);
+    return row ? mapSnapshot(row) : null;
   }
 
-  /**
-   * Get all snapshots for a specific test.
-   */
   getSnapshotsForTest(testFile: string, testName: string): ElementSnapshot[] {
-    const rows = this.db.prepare(
-      'SELECT * FROM element_snapshots WHERE test_file = ? AND test_name = ?'
-    ).all(testFile, testName) as any[];
+    if (this.json) {
+      return this.json.getSnapshotsForTest(testFile, testName);
+    }
 
-    return rows.map((row) => ({
-      id: row.id,
-      snapshotKey: row.snapshot_key,
-      testFile: row.test_file,
-      testName: row.test_name,
-      originalSelector: row.original_selector,
-      tagName: row.tag_name,
-      textContent: row.text_content,
-      attributes: row.attributes,
-      domContext: row.dom_context,
-      boundingBox: row.bounding_box,
-      ariaRole: row.aria_role,
-      ariaLabel: row.aria_label,
-      capturedAt: row.captured_at,
-      resolvedSelector: row.resolved_selector,
-    }));
+    const rows = this.db!.prepare(
+      'SELECT * FROM element_snapshots WHERE test_file = ? AND test_name = ?'
+    ).all(testFile, testName);
+    return rows.map(mapSnapshot);
   }
 
-  /**
-   * Log a healing event (whether successful or not).
-   */
   logHealingEvent(event: {
     testFile: string;
     testName: string;
@@ -191,44 +182,57 @@ export class SnapshotStore {
     explanation: string;
     scoreBreakdown: string;
   }): void {
-    this.db.prepare(`
-      INSERT INTO healing_log (
-        test_file, test_name, original_selector, healed_selector,
-        confidence, needs_review, healed, explanation, score_breakdown, created_at
-      ) VALUES (
-        @testFile, @testName, @originalSelector, @healedSelector,
-        @confidence, @needsReview, @healed, @explanation, @scoreBreakdown, @createdAt
-      )
-    `).run({
-      ...event,
-      needsReview: event.needsReview ? 1 : 0,
-      healed: event.healed ? 1 : 0,
-      createdAt: new Date().toISOString(),
-    });
+    const createdAt = new Date().toISOString();
+    if (this.json) {
+      this.json.logHealingEvent({
+        test_file: event.testFile,
+        test_name: event.testName,
+        original_selector: event.originalSelector,
+        healed_selector: event.healedSelector,
+        confidence: event.confidence,
+        needs_review: event.needsReview ? 1 : 0,
+        healed: event.healed ? 1 : 0,
+        explanation: event.explanation,
+        score_breakdown: event.scoreBreakdown,
+        created_at: createdAt,
+      });
+      return;
+    }
+
+    this.logStmt!.run(
+      event.testFile,
+      event.testName,
+      event.originalSelector,
+      event.healedSelector,
+      event.confidence,
+      event.needsReview ? 1 : 0,
+      event.healed ? 1 : 0,
+      event.explanation,
+      event.scoreBreakdown,
+      createdAt
+    );
   }
 
-  /**
-   * Get all healing events (for reporting).
-   */
   getHealingLog(testFile?: string, testName?: string): any[] {
+    if (this.json) {
+      return this.json.getHealingLog(testFile, testName);
+    }
+
     if (testFile && testName) {
-      return this.db.prepare(
+      return this.db!.prepare(
         'SELECT * FROM healing_log WHERE test_file = ? AND test_name = ? ORDER BY created_at DESC'
       ).all(testFile, testName);
     }
     if (testFile) {
-      return this.db.prepare(
+      return this.db!.prepare(
         'SELECT * FROM healing_log WHERE test_file = ? ORDER BY created_at DESC'
       ).all(testFile);
     }
-    return this.db.prepare(
+    return this.db!.prepare(
       'SELECT * FROM healing_log ORDER BY created_at DESC'
     ).all();
   }
 
-  /**
-   * Get summary statistics for healing events.
-   */
   getHealingStats(): {
     totalHeals: number;
     successfulHeals: number;
@@ -236,7 +240,11 @@ export class SnapshotStore {
     failedHeals: number;
     averageConfidence: number;
   } {
-    const row = this.db.prepare(`
+    if (this.json) {
+      return this.json.getHealingStats();
+    }
+
+    const row = this.db!.prepare(`
       SELECT
         COUNT(*) as total,
         SUM(CASE WHEN healed = 1 THEN 1 ELSE 0 END) as successful,
@@ -255,29 +263,95 @@ export class SnapshotStore {
     };
   }
 
-  /**
-   * Remove all snapshots for a test (useful when tests are deleted/renamed).
-   */
   clearSnapshotsForTest(testFile: string, testName: string): void {
-    this.db.prepare(
+    if (this.json) {
+      this.json.clearSnapshotsForTest(testFile, testName);
+      return;
+    }
+    this.db!.prepare(
       'DELETE FROM element_snapshots WHERE test_file = ? AND test_name = ?'
     ).run(testFile, testName);
   }
 
-  /**
-   * Remove stale snapshots older than a given number of days.
-   */
   pruneOldSnapshots(daysOld: number): number {
+    if (this.json) {
+      return this.json.pruneOldSnapshots(daysOld);
+    }
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - daysOld);
-    const result = this.db.prepare(
+    const result = this.db!.prepare(
       'DELETE FROM element_snapshots WHERE captured_at < ?'
     ).run(cutoff.toISOString());
     return result.changes;
   }
 
-  /** Close the database connection. */
-  close(): void {
-    this.db.close();
+  pruneHealingLog(limit: number): number {
+    if (limit <= 0) return 0;
+    if (this.json) {
+      return this.json.pruneHealingLog(limit);
+    }
+
+    const countRow = this.db!.prepare('SELECT COUNT(*) as total FROM healing_log').get() as { total: number };
+    const extra = (countRow?.total || 0) - limit;
+    if (extra <= 0) return 0;
+
+    const result = this.db!.prepare(`
+      DELETE FROM healing_log WHERE id IN (
+        SELECT id FROM healing_log ORDER BY created_at ASC, id ASC LIMIT ?
+      )
+    `).run(extra);
+    return result.changes;
   }
+
+  incrementRunHeals(runId: string): number {
+    if (this.json) {
+      return this.json.incrementRunHeals(runId);
+    }
+
+    this.db!.prepare(`
+      INSERT INTO heal_runs (run_id, heal_count) VALUES (?, 1)
+      ON CONFLICT(run_id) DO UPDATE SET heal_count = heal_count + 1
+    `).run(runId);
+    return this.getRunHeals(runId);
+  }
+
+  getRunHeals(runId: string): number {
+    if (this.json) {
+      return this.json.getRunHeals(runId);
+    }
+    const row = this.db!.prepare('SELECT heal_count FROM heal_runs WHERE run_id = ?').get(runId) as
+      | { heal_count: number }
+      | undefined;
+    return row?.heal_count || 0;
+  }
+
+  close(): void {
+    if (this.db) {
+      this.db.close();
+      this.db = null;
+    }
+    if (this.json) {
+      this.json.close();
+      this.json = null;
+    }
+  }
+}
+
+function mapSnapshot(row: any): ElementSnapshot {
+  return {
+    id: row.id,
+    snapshotKey: row.snapshot_key,
+    testFile: row.test_file,
+    testName: row.test_name,
+    originalSelector: row.original_selector,
+    tagName: row.tag_name,
+    textContent: row.text_content,
+    attributes: row.attributes,
+    domContext: row.dom_context,
+    boundingBox: row.bounding_box,
+    ariaRole: row.aria_role,
+    ariaLabel: row.aria_label,
+    capturedAt: row.captured_at,
+    resolvedSelector: row.resolved_selector,
+  };
 }
