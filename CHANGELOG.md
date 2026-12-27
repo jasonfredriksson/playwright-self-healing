@@ -12,7 +12,7 @@ This release prepares the first npm publish after `1.0.0`. GitHub already contai
 ### Added (POM ergonomics)
 - `BasePage` — reusable page object base class that wraps `HealablePage` and exposes `this.page` for assertions
 - `definePageObjects(factories)` — typed Playwright fixture helper that registers page object classes so tests destructure `{ loginPage, customerPage }` directly
-- `HealableLocator.asLocator()` — returns the current underlying Playwright `Locator` synchronously, so assertions read `await expect(loginPage.submitButton.asLocator()).toBeVisible()` instead of `await x.resolved()`
+- `HealableLocator.asLocator()` — returns the current underlying Playwright `Locator` synchronously, kept for backward compatibility with existing assertions that used `await x.resolved()`; new tests should assert through page-object methods instead
 - `npx self-healing-init` is now optional — the snapshot store and reporter create `.healing-data/` on first run; the command remains as a convenience for pre-creating the directory and updating `.gitignore`
 - `scripts/check-examples.js` + `npm run check:examples` — fails if documented test examples declare locators inline or use `healablePage` directly, typechecks `examples/basic-usage` against the built `dist/`, and runs the example in Chromium against a bundled sample app
 
@@ -52,7 +52,7 @@ This release prepares the first npm publish after `1.0.0`. GitHub already contai
 - Documentation introduces the library as PSH while keeping the npm package name `playwright-self-healing`
 
 ### Migration
-- Existing tests that use `healablePage.locator(...)` inline continue to work. To adopt the POM pattern: extend `BasePage` for each screen, register page objects with `definePageObjects(...)`, and replace `await (await x.resolved())` assertions with `await expect(pageObject.locator.asLocator()).toX()` (or expose plain `page.locator(...)` getters on the page object for assertions)
+- Existing tests that use `healablePage.locator(...)` inline continue to work. To adopt the POM pattern: extend `BasePage` for each screen, register page objects with `definePageObjects(...)`, and move `await (await x.resolved())` assertions into page-object assertion methods such as `loginPage.expectWelcome()`, backed by plain Playwright locators
 - Re-run tests once after upgrading so snapshots are rewritten with portable keys, redacted attributes, and viewport metadata. Older snapshots are still read when possible
 - If CI depended on `count()` or `isVisible()` healing a missing element, pass `healAbsenceQueries: true`
 - If a suite depended on healing immediately after the 1 second probe, pass `fastHeal: true`

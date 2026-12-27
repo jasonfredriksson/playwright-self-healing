@@ -306,17 +306,32 @@ export class LoginPage extends BasePage {
 }
 ```
 
-### Assertions on healable locators
+### Assertions through page objects
 
-Preferred: declare assertion locators as plain Playwright `page.locator(...)` in the page object. They are never healed, and `expect(page.welcomeBanner)` just works.
-
-If you must assert against a healable locator directly, call `asLocator()` for the current underlying Playwright `Locator`:
+Put assertions in page-object methods, and call those methods from tests:
 
 ```typescript
-await expect(loginPage.submitButton.asLocator()).toBeVisible();
+// pages/LoginPage.ts
+export class LoginPage extends BasePage {
+  // Plain Playwright locator for assertions: never healed, so real bugs still fail
+  get welcomeBanner() { return this.page.getByRole('status'); }
+
+  async expectWelcome() {
+    await expect(this.welcomeBanner).toContainText('Welcome back');
+  }
+}
+
+// tests/login.spec.ts
+test('signs in successfully', async ({ loginPage }) => {
+  await loginPage.navigate();
+  await loginPage.login('user@company.com', 'MyPassword123');
+  await loginPage.expectWelcome();
+});
 ```
 
-`asLocator()` never triggers healing — assertions must fail loudly when the UI changes. The legacy `resolved()` call (which returns a Promise) remains for backward compatibility.
+Assertion locators inside page objects are plain Playwright locators, preferably accessible ones such as `this.page.getByRole()` or `this.page.getByText()`. Assertions are never healed.
+
+`asLocator()` and the legacy `resolved()` remain available for existing code, but new tests should use page-object assertion methods instead.
 
 ### Page-level assertions
 

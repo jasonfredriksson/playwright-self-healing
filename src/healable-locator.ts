@@ -477,7 +477,8 @@ export class HealableLocator {
    * triggering healing. Use this when passing to `expect()` so assertions run
    * on the raw locator and surface real failures instead of being healed away.
    *
-   *   await expect(loginPage.loginButton.asLocator()).toBeVisible();
+   * Kept for backward compatibility. In page objects, prefer assertion
+   * methods backed by plain Playwright locators, e.g. loginPage.expectWelcome().
    */
   asLocator(): Locator {
     return this.currentLocator();
