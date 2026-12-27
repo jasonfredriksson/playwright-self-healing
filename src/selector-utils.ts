@@ -1,50 +1,142 @@
 /**
- * Build Playwright selector strings for HealablePage shorthand methods.
+ * Locator descriptors for HealablePage shorthand methods.
  *
- * RegExp values are preserved with their flags so locators such as
- * getByRole('button', { name: /sign in/i }) stay case-insensitive.
+ * Runtime queries use Playwright's native getBy* APIs. Canonical keys are
+ * stored with snapshots so a locator can be healed later. The older
+ * `build*Selector` helpers remain exported for compatibility and now emit
+ * keys rather than synthetic CSS that Playwright cannot query.
  */
 
-function quoteSelectorValue(value: string): string {
-  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+import type { Locator, Page } from '@playwright/test';
+import type { LocatorFactory, LocatorScope } from './types';
+
+export interface LocatorDescriptor {
+  key: string;
+  create: LocatorFactory;
 }
 
+function serializeText(value: string | RegExp): string {
+  return value instanceof RegExp ? value.toString() : JSON.stringify(value);
+}
+
+function scopeGetByRole(
+  scope: LocatorScope,
+  role: Parameters<Page['getByRole']>[0],
+  options?: Parameters<Page['getByRole']>[1]
+): Locator {
+  return scope.getByRole(role, options);
+}
+
+export function describeLocator(selector: string): LocatorDescriptor {
+  return {
+    key: selector,
+    create: (scope) => scope.locator(selector),
+  };
+}
+
+export function describeRole(
+  role: Parameters<Page['getByRole']>[0],
+  options?: Parameters<Page['getByRole']>[1]
+): LocatorDescriptor {
+  const name = options?.name !== undefined ? `, name=${serializeText(options.name)}` : '';
+  const exact = options?.exact ? ', exact=true' : '';
+  return {
+    key: `getByRole(${JSON.stringify(role)}${name}${exact})`,
+    create: (scope) => scopeGetByRole(scope, role, options),
+  };
+}
+
+export function describeText(
+  text: string | RegExp,
+  options?: { exact?: boolean }
+): LocatorDescriptor {
+  const exact = options?.exact ? ', exact=true' : '';
+  return {
+    key: `getByText(${serializeText(text)}${exact})`,
+    create: (scope) => scope.getByText(text, options),
+  };
+}
+
+export function describeLabel(
+  label: string | RegExp,
+  options?: { exact?: boolean }
+): LocatorDescriptor {
+  const exact = options?.exact ? ', exact=true' : '';
+  return {
+    key: `getByLabel(${serializeText(label)}${exact})`,
+    create: (scope) => scope.getByLabel(label, options),
+  };
+}
+
+export function describePlaceholder(
+  placeholder: string | RegExp,
+  options?: { exact?: boolean }
+): LocatorDescriptor {
+  const exact = options?.exact ? ', exact=true' : '';
+  return {
+    key: `getByPlaceholder(${serializeText(placeholder)}${exact})`,
+    create: (scope) => scope.getByPlaceholder(placeholder, options),
+  };
+}
+
+export function describeTestId(testId: string | RegExp): LocatorDescriptor {
+  return {
+    key: `getByTestId(${serializeText(testId)})`,
+    create: (scope) => scope.getByTestId(testId),
+  };
+}
+
+export function describeAltText(
+  text: string | RegExp,
+  options?: { exact?: boolean }
+): LocatorDescriptor {
+  const exact = options?.exact ? ', exact=true' : '';
+  return {
+    key: `getByAltText(${serializeText(text)}${exact})`,
+    create: (scope) => scope.getByAltText(text, options),
+  };
+}
+
+export function describeTitle(
+  text: string | RegExp,
+  options?: { exact?: boolean }
+): LocatorDescriptor {
+  const exact = options?.exact ? ', exact=true' : '';
+  return {
+    key: `getByTitle(${serializeText(text)}${exact})`,
+    create: (scope) => scope.getByTitle(text, options),
+  };
+}
+
+export function chainDescriptor(
+  parent: LocatorDescriptor,
+  child: LocatorDescriptor
+): LocatorDescriptor {
+  return {
+    key: `${parent.key} >> ${child.key}`,
+    create: (scope) => child.create(parent.create(scope) as unknown as LocatorScope),
+  };
+}
+
+/**
+ * Compatibility helpers. These return canonical snapshot keys, not CSS.
+ * Prefer HealablePage.getBy*(), which delegates to Playwright.
+ */
 export function buildRoleSelector(
   role: string,
   options?: { name?: string | RegExp; exact?: boolean }
 ): string {
-  let selector = `role=${role}`;
-  if (options?.name === undefined || options.name === '') {
-    return selector;
-  }
-
-  if (options.name instanceof RegExp) {
-    selector += `[name=${options.name.toString()}]`;
-    return selector;
-  }
-
-  const exactSuffix = options.exact ? 's' : '';
-  selector += `[name=${quoteSelectorValue(options.name)}${exactSuffix}]`;
-  return selector;
+  return describeRole(role as Parameters<Page['getByRole']>[0], options).key;
 }
 
 export function buildTextSelector(text: string | RegExp, options?: { exact?: boolean }): string {
-  if (text instanceof RegExp) {
-    return `text=${text.toString()}`;
-  }
-  return options?.exact ? `text=${quoteSelectorValue(text)}` : `text=${text}`;
+  return describeText(text, options).key;
 }
 
 export function buildLabelSelector(label: string | RegExp): string {
-  if (label instanceof RegExp) {
-    return `label=${label.toString()}`;
-  }
-  return `label=${label}`;
+  return describeLabel(label).key;
 }
 
 export function buildPlaceholderSelector(placeholder: string | RegExp): string {
-  if (placeholder instanceof RegExp) {
-    return `[placeholder=${placeholder.toString()}]`;
-  }
-  return `[placeholder=${quoteSelectorValue(placeholder)}]`;
+  return describePlaceholder(placeholder).key;
 }

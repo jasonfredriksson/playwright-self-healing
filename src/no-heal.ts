@@ -4,11 +4,16 @@
  * Patterns are matched as whole tokens so a guard like "check" excludes
  * `#check-btn` and `.form-check` without blocking `#checkout-btn`.
  * Patterns written as `/regex/flags` are treated as regular expressions.
+ *
+ * Config is author-controlled. Patterns longer than 200 characters are
+ * ignored so a pasted untrusted string cannot compile a pathological regex.
  */
+
+const MAX_PATTERN_LENGTH = 200;
 
 export function selectorMatchesNoHealPattern(selector: string, pattern: string): boolean {
   const trimmed = pattern.trim();
-  if (!trimmed) return false;
+  if (!trimmed || trimmed.length > MAX_PATTERN_LENGTH) return false;
 
   const regexLiteral = trimmed.match(/^\/(.+)\/([gimsuy]*)$/);
   if (regexLiteral) {
