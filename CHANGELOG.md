@@ -25,6 +25,7 @@ This release prepares the first npm publish after `1.0.0`. GitHub already contai
 - `createHealablePage()` exposes `dispose()` so standalone callers can close the store
 - Reporter retries no longer inflate the test count, empty runs rewrite stale reports, and HTML output includes the healing explanation
 - Sensitive snapshot values such as password fields, tokens, and auth query strings are redacted by default
+- ESM build resolves `better-sqlite3` relative to the installed package instead of `process.cwd()`, so pnpm-isolated installs and tests run from a different working directory no longer silently fall back to `node:sqlite` or JSON storage
 
 ### Added
 - Locator chaining: `first()`, `last()`, `nth()`, `filter()`, nested `locator()` / `getBy*()`
