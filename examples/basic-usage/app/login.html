@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Sign in</title>
+  </head>
+  <body>
+    <main>
+      <h1>Sign in</h1>
+      <form id="login-form">
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" />
+
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" />
+
+        <button type="submit">Sign in</button>
+      </form>
+      <p id="email-error" role="alert" hidden>Email is required</p>
+      <p id="password-error" role="alert" hidden>Password is required</p>
+    </main>
+    <script>
+      document.getElementById('login-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        const email = document.getElementById('email').value;
+        const password = document.getElementById('password').value;
+        document.getElementById('email-error').hidden = Boolean(email);
+        document.getElementById('password-error').hidden = Boolean(password);
+        if (email && password) location.href = '/dashboard';
+      });
+    </script>
+  </body>
+</html>
