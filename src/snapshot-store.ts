@@ -20,6 +20,7 @@ export class SnapshotStore {
   private getStmt: SqliteStatement | null = null;
   private logStmt: SqliteStatement | null = null;
   readonly backend: 'sqlite' | 'json';
+  /** @internal Which SQLite driver loaded; used by the pnpm-isolation packaging test. */
   readonly sqliteDriver: SqliteDriver | null;
 
   constructor(dbPath: string, storage: StorageBackend = 'auto') {
