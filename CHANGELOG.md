@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.2.0] - 2026-12-27
 
-This release prepares the first npm publish after `1.0.0`. GitHub already contained the unpublished `1.1.0` trust fixes; `1.2.0` adds the review fixes on top of that work. The version is a minor bump because public APIs stay compatible, while several healing defaults are stricter so real bugs are less likely to be masked.
+This release prepares the first npm publish after `1.0.0`. GitHub already contained the unpublished `1.1.0` trust fixes; `1.2.0` adds the review fixes on top of that work, plus a Page Object Model-first authoring surface. The version is a minor bump because public APIs stay compatible, while several healing defaults are stricter so real bugs are less likely to be masked.
+
+### Added (POM ergonomics)
+- `BasePage` — reusable page object base class that wraps `HealablePage` and exposes `this.page` for assertions
+- `definePageObjects(factories)` — typed Playwright fixture helper that registers page object classes so tests destructure `{ loginPage, customerPage }` directly
+- `HealableLocator.asLocator()` — returns the current underlying Playwright `Locator` synchronously, so assertions read `await expect(loginPage.submitButton.asLocator()).toBeVisible()` instead of `await x.resolved()`
+- `npx self-healing-init` is now optional — the snapshot store and reporter create `.healing-data/` on first run; the command remains as a convenience for pre-creating the directory and updating `.gitignore`
+- `scripts/check-examples.js` + `npm run check:examples` — fails if documented test examples declare locators inline or use `healablePage` directly, typechecks `examples/basic-usage` against the built `dist/`, and runs the example in Chromium against a bundled sample app
 
 ### Fixed
 - `getByLabel()`, `getByPlaceholder()`, `getByRole()`, `getByText()`, and `getByTestId()` now call Playwright's native locator APIs instead of synthetic selector strings such as `label=Email`
@@ -26,6 +33,7 @@ This release prepares the first npm publish after `1.0.0`. GitHub already contai
 - Reporter retries no longer inflate the test count, empty runs rewrite stale reports, and HTML output includes the healing explanation
 - Sensitive snapshot values such as password fields, tokens, and auth query strings are redacted by default
 - ESM build resolves `better-sqlite3` relative to the installed package instead of `process.cwd()`, so pnpm-isolated installs and tests run from a different working directory no longer silently fall back to `node:sqlite` or JSON storage
+- `SnapshotStore.sqliteDriver` is marked `@internal` and stripped from the public `.d.ts`; the field still exists at runtime so the packaging check keeps verifying the pnpm-isolation fix, but it is no longer part of the typed API surface
 
 ### Added
 - Locator chaining: `first()`, `last()`, `nth()`, `filter()`, nested `locator()` / `getBy*()`
@@ -44,6 +52,7 @@ This release prepares the first npm publish after `1.0.0`. GitHub already contai
 - Documentation introduces the library as PSH while keeping the npm package name `playwright-self-healing`
 
 ### Migration
+- Existing tests that use `healablePage.locator(...)` inline continue to work. To adopt the POM pattern: extend `BasePage` for each screen, register page objects with `definePageObjects(...)`, and replace `await (await x.resolved())` assertions with `await expect(pageObject.locator.asLocator()).toX()` (or expose plain `page.locator(...)` getters on the page object for assertions)
 - Re-run tests once after upgrading so snapshots are rewritten with portable keys, redacted attributes, and viewport metadata. Older snapshots are still read when possible
 - If CI depended on `count()` or `isVisible()` healing a missing element, pass `healAbsenceQueries: true`
 - If a suite depended on healing immediately after the 1 second probe, pass `fastHeal: true`

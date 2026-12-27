@@ -32,9 +32,10 @@ Thanks for your interest in contributing! This document covers the development w
 ```
 src/
 ├── index.ts              # Package entry point and exports
+├── base-page.ts          # BasePage POM base class
 ├── config.ts             # Configuration types and defaults
 ├── types.ts              # Shared type definitions
-├── fixtures.ts           # Playwright test fixtures
+├── fixtures.ts           # Playwright test fixtures + definePageObjects()
 ├── healable-page.ts      # Page and frame proxy wrappers
 ├── healable-locator.ts   # Healing locator wrapper
 ├── healing-engine.ts     # Core healing orchestration
@@ -47,6 +48,9 @@ tests/
 ├── unit/                 # Vitest unit tests
 ├── integration/          # Playwright healing integration tests
 └── e2e/                  # Page Object Model browser tests
+scripts/
+├── check-package.js      # CJS/ESM + pnpm-isolation packaging check
+└── check-examples.js     # Verifies examples compile and have no inline locators
 ```
 
 ## Making Changes
