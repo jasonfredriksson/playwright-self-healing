@@ -1,28 +1,47 @@
 /**
  * PSH (playwright-self-healing)
  *
- * Self-healing locator framework for Playwright.
- * Automatically recovers from broken selectors using intelligent
- * DOM comparison — while ensuring real bugs are never masked.
+ * Self-healing locator framework for Playwright. Recovers from broken
+ * selectors using DOM similarity scoring while never masking real bugs.
  *
- * ── Quick Start ──
+ * ── Quick Start (Page Object Model) ──
  *
  * 1. Install:
  *    npm install playwright-self-healing
  *
- * 2. Import in your tests:
- *    import { test, expect } from 'playwright-self-healing/fixtures';
+ * 2. Write a page object (locators declared inside the class, not in tests):
  *
- * 3. Use healablePage:
- *    test('example', async ({ healablePage }) => {
- *      await healablePage.goto('https://myapp.com');
- *      await healablePage.locator('#my-btn').click();
+ *    // pages/LoginPage.ts
+ *    import { BasePage } from 'playwright-self-healing';
+ *
+ *    export class LoginPage extends BasePage {
+ *      get customerLogin() {
+ *        return this.healablePage.getByRole('button', { name: 'Customer Login' });
+ *      }
+ *      async navigate() { await this.healablePage.goto('/'); }
+ *      async clickCustomerLogin() {
+ *        await this.customerLogin.click();
+ *        await this.page.waitForURL('**\/customer');
+ *      }
+ *    }
+ *
+ * 3. Register page objects as fixtures:
+ *
+ *    // tests/fixtures.ts
+ *    import { definePageObjects, expect } from 'playwright-self-healing/fixtures';
+ *    import { LoginPage } from '../pages/LoginPage';
+ *    export const test = definePageObjects({
+ *      loginPage: (healablePage) => new LoginPage(healablePage),
  *    });
+ *    export { expect };
  *
- * 4. Add the reporter to playwright.config.ts:
- *    reporter: [['html'], ['playwright-self-healing/reporter']],
+ * 4. Write tests in terms of user actions, not selectors:
  *
- * ── Documentation ──
+ *    import { test, expect } from './fixtures';
+ *    test('login', async ({ loginPage }) => {
+ *      await loginPage.navigate();
+ *      await loginPage.clickCustomerLogin();
+ *    });
  *
  * See README.md or https://github.com/jasonfredriksson/playwright-self-healing
  *
@@ -30,6 +49,7 @@
  */
 
 export { HealablePage, HealableLocator, HealableFrame } from './healable-page';
+export { BasePage } from './base-page';
 export { HealingEngine } from './healing-engine';
 export { SnapshotStore } from './snapshot-store';
 export { SelfHealingReporter } from './reporter';
@@ -48,7 +68,13 @@ export {
   buildPlaceholderSelector,
 } from './selector-utils';
 
-export { test, expect, createHealablePage, defineConfig } from './fixtures';
+export {
+  test,
+  expect,
+  createHealablePage,
+  defineConfig,
+  definePageObjects,
+} from './fixtures';
 export type { HealingFixtures, HealingWorkerFixtures } from './fixtures';
 
 export {

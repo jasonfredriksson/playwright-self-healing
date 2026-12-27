@@ -472,6 +472,17 @@ export class HealableLocator {
     return this.resolve();
   }
 
+  /**
+   * Synchronously returns the current underlying Playwright Locator without
+   * triggering healing. Use this when passing to `expect()` so assertions run
+   * on the raw locator and surface real failures instead of being healed away.
+   *
+   *   await expect(loginPage.loginButton.asLocator()).toBeVisible();
+   */
+  asLocator(): Locator {
+    return this.currentLocator();
+  }
+
   getOriginalSelector(): string {
     return this.descriptor.key;
   }
