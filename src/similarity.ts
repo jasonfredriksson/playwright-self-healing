@@ -7,13 +7,29 @@
  */
 
 import { SimilarityWeights } from './config';
+import { compareTagNames } from './tag-groups';
 import {
   ElementSnapshot,
   CandidateElement,
   ScoreBreakdown,
   DOMContext,
   BoundingBox,
+  ParsedSnapshot,
 } from './types';
+
+const DEFAULT_VIEWPORT = { width: 1280, height: 720 };
+
+/**
+ * Parse snapshot JSON once so candidate scoring does not repeat the work.
+ */
+export function parseSnapshot(snapshot: ElementSnapshot): ParsedSnapshot {
+  return {
+    snapshot,
+    attributes: safeParse(snapshot.attributes, {}),
+    domContext: safeParse(snapshot.domContext, emptyDomContext()),
+    boundingBox: snapshot.boundingBox ? safeParse(snapshot.boundingBox, null) : null,
+  };
+}
 
 /**
  * Compute overall similarity between a stored snapshot and a candidate element.
@@ -23,20 +39,20 @@ export function computeSimilarity(
   candidate: CandidateElement,
   weights: SimilarityWeights
 ): { score: number; breakdown: ScoreBreakdown } {
+  return computeParsedSimilarity(parseSnapshot(snapshot), candidate, weights);
+}
+
+export function computeParsedSimilarity(
+  parsed: ParsedSnapshot,
+  candidate: CandidateElement,
+  weights: SimilarityWeights
+): { score: number; breakdown: ScoreBreakdown } {
+  const snapshot = parsed.snapshot;
   const textScore = compareTextContent(snapshot.textContent, candidate.textContent);
-  const tagScore = compareTagName(snapshot.tagName, candidate.tagName);
-  const attrScore = compareAttributes(
-    JSON.parse(snapshot.attributes),
-    candidate.attributes
-  );
-  const structScore = compareStructure(
-    JSON.parse(snapshot.domContext),
-    candidate.domContext
-  );
-  const visualScore = compareVisualPosition(
-    snapshot.boundingBox ? JSON.parse(snapshot.boundingBox) : null,
-    candidate.boundingBox
-  );
+  const tagScore = compareTagNames(snapshot.tagName, candidate.tagName);
+  const attrScore = compareAttributes(parsed.attributes, candidate.attributes);
+  const structScore = compareStructure(parsed.domContext, candidate.domContext);
+  const visualScore = compareVisualPosition(parsed.boundingBox, candidate.boundingBox);
   const ariaScore = compareAria(
     snapshot.ariaRole,
     snapshot.ariaLabel,
@@ -44,7 +60,6 @@ export function computeSimilarity(
     candidate.ariaLabel
   );
 
-  // Normalize weights so they sum to 1
   const totalWeight =
     weights.textContent +
     weights.tagName +
@@ -54,13 +69,15 @@ export function computeSimilarity(
     weights.ariaRole;
 
   const weighted =
-    (textScore * weights.textContent +
-      tagScore * weights.tagName +
-      attrScore * weights.attributes +
-      structScore * weights.structure +
-      visualScore * weights.visualPosition +
-      ariaScore * weights.ariaRole) /
-    totalWeight;
+    totalWeight > 0
+      ? (textScore * weights.textContent +
+          tagScore * weights.tagName +
+          attrScore * weights.attributes +
+          structScore * weights.structure +
+          visualScore * weights.visualPosition +
+          ariaScore * weights.ariaRole) /
+        totalWeight
+      : 0;
 
   const breakdown: ScoreBreakdown = {
     textContent: round(textScore),
@@ -79,14 +96,15 @@ export function computeSimilarity(
 
 /**
  * Compare text content using normalized Levenshtein distance.
- * Returns 1.0 for exact match, approaches 0 for completely different strings.
+ * Both-empty text is neutral: it is common for inputs and icon buttons
+ * and should not award a free perfect match.
  */
-function compareTextContent(stored: string, candidate: string): number {
+export function compareTextContent(stored: string, candidate: string): number {
   const a = normalize(stored);
   const b = normalize(candidate);
 
+  if (a.length === 0 && b.length === 0) return 0.5;
   if (a === b) return 1.0;
-  if (a.length === 0 && b.length === 0) return 1.0;
   if (a.length === 0 || b.length === 0) return 0.0;
 
   const maxLen = Math.max(a.length, b.length);
@@ -94,47 +112,22 @@ function compareTextContent(stored: string, candidate: string): number {
   return Math.max(0, 1 - distance / maxLen);
 }
 
-/**
- * Compare tag names. Exact match = 1.0, mismatch = 0.0.
- * Special case: similar tags (e.g. div/section, a/button) get partial credit.
- */
 function compareTagName(stored: string, candidate: string): number {
-  const a = stored.toLowerCase();
-  const b = candidate.toLowerCase();
-
-  if (a === b) return 1.0;
-
-  // Semantically similar tags get partial credit
-  const similarGroups: string[][] = [
-    ['div', 'section', 'article', 'main', 'aside'],
-    ['a', 'button'],
-    ['input', 'textarea'],
-    ['ul', 'ol'],
-    ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
-    ['span', 'label', 'p'],
-  ];
-
-  for (const group of similarGroups) {
-    if (group.includes(a) && group.includes(b)) {
-      return 0.5;
-    }
-  }
-
-  return 0.0;
+  return compareTagNames(stored, candidate);
 }
 
 /**
  * Compare element attributes using Jaccard similarity on key-value pairs.
  * Gives extra weight to important attributes like id, data-testid, name, type.
+ * Class lists are compared as tokens after dropping obvious hash classes.
  */
 function compareAttributes(
   stored: Record<string, string>,
   candidate: Record<string, string>
 ): number {
-  const highPriorityKeys = ['id', 'data-testid', 'data-test-id', 'name', 'type', 'href', 'src'];
-  const ignoredKeys = ['style', 'class']; // class is compared separately via structure
+  const highPriorityKeys = ['id', 'data-testid', 'data-test-id', 'name', 'type', 'href', 'src', 'class'];
+  const ignoredKeys = ['style'];
 
-  // Filter out ignored keys
   const storedFiltered = filterKeys(stored, ignoredKeys);
   const candidateFiltered = filterKeys(candidate, ignoredKeys);
 
@@ -143,7 +136,7 @@ function compareAttributes(
     ...Object.keys(candidateFiltered),
   ]);
 
-  if (allKeys.size === 0) return 1.0; // Both have no attributes
+  if (allKeys.size === 0) return 0.5;
 
   let matchScore = 0;
   let totalWeight = 0;
@@ -156,18 +149,45 @@ function compareAttributes(
     const candidateVal = candidateFiltered[key];
 
     if (storedVal === undefined || candidateVal === undefined) {
-      // Key missing in one — partial penalty
       matchScore += 0;
+    } else if (key === 'class') {
+      matchScore += weight * compareClassLists(storedVal, candidateVal);
     } else if (storedVal === candidateVal) {
       matchScore += weight;
     } else {
-      // Partial match for similar values
       const similarity = compareTextContent(storedVal, candidateVal);
-      matchScore += weight * similarity;
+      matchScore += weight * (similarity === 0.5 && !storedVal && !candidateVal ? 0.5 : similarity);
     }
   }
 
   return totalWeight > 0 ? matchScore / totalWeight : 0;
+}
+
+function compareClassLists(stored: string, candidate: string): number {
+  const a = normalizeClassTokens(stored);
+  const b = normalizeClassTokens(candidate);
+  if (a.length === 0 && b.length === 0) return 0.5;
+  if (a.length === 0 || b.length === 0) return 0.0;
+
+  const setA = new Set(a);
+  const setB = new Set(b);
+  let overlap = 0;
+  for (const token of setA) {
+    if (setB.has(token)) overlap++;
+  }
+  const union = new Set([...setA, ...setB]).size;
+  return union > 0 ? overlap / union : 0.5;
+}
+
+function normalizeClassTokens(value: string): string[] {
+  return value
+    .split(/\s+/)
+    .map((token) => token.trim())
+    .filter((token) => token.length > 0 && !isHashClass(token));
+}
+
+function isHashClass(token: string): boolean {
+  return /^(css|sc|jsx|emotion)-[a-z0-9]+$/i.test(token) || /__[a-z0-9]{5,}$/i.test(token);
 }
 
 /**
@@ -179,7 +199,6 @@ function compareStructure(stored: DOMContext, candidate: DOMContext): number {
   let score = 0;
   let factors = 0;
 
-  // Compare parent chain
   if (stored.parentChain && candidate.parentChain) {
     const minLen = Math.min(stored.parentChain.length, candidate.parentChain.length);
     const maxLen = Math.max(stored.parentChain.length, candidate.parentChain.length);
@@ -199,7 +218,6 @@ function compareStructure(stored: DOMContext, candidate: DOMContext): number {
     factors++;
   }
 
-  // Compare child index position
   if (stored.siblingCount > 0 && candidate.siblingCount > 0) {
     const storedPos = stored.childIndex / stored.siblingCount;
     const candidatePos = candidate.childIndex / candidate.siblingCount;
@@ -207,7 +225,6 @@ function compareStructure(stored: DOMContext, candidate: DOMContext): number {
     factors++;
   }
 
-  // Compare sibling context
   const siblingScore = compareSiblings(
     stored.previousSiblings || [],
     stored.nextSiblings || [],
@@ -221,15 +238,15 @@ function compareStructure(stored: DOMContext, candidate: DOMContext): number {
 }
 
 /**
- * Compare visual position using bounding box overlap and proximity.
+ * Compare visual position using document-relative bounding boxes and
+ * the viewport recorded with the snapshot.
  */
 function compareVisualPosition(
   stored: BoundingBox | null,
   candidate: BoundingBox | null
 ): number {
-  if (!stored || !candidate) return 0.5; // Neutral if bounding box unavailable
+  if (!stored || !candidate) return 0.5;
 
-  // Euclidean distance between centers
   const storedCenterX = stored.x + stored.width / 2;
   const storedCenterY = stored.y + stored.height / 2;
   const candidateCenterX = candidate.x + candidate.width / 2;
@@ -240,11 +257,13 @@ function compareVisualPosition(
     Math.pow(storedCenterY - candidateCenterY, 2)
   );
 
-  // Normalize by viewport diagonal (assume 1920x1080)
-  const viewportDiag = Math.sqrt(1920 * 1920 + 1080 * 1080);
+  const viewportWidth =
+    stored.viewportWidth || candidate.viewportWidth || DEFAULT_VIEWPORT.width;
+  const viewportHeight =
+    stored.viewportHeight || candidate.viewportHeight || DEFAULT_VIEWPORT.height;
+  const viewportDiag = Math.sqrt(viewportWidth * viewportWidth + viewportHeight * viewportHeight);
   const positionScore = Math.max(0, 1 - distance / (viewportDiag * 0.3));
 
-  // Size similarity
   const storedArea = stored.width * stored.height;
   const candidateArea = candidate.width * candidate.height;
   const maxArea = Math.max(storedArea, candidateArea);
@@ -253,9 +272,6 @@ function compareVisualPosition(
   return positionScore * 0.7 + sizeScore * 0.3;
 }
 
-/**
- * Compare ARIA roles and labels.
- */
 function compareAria(
   storedRole: string | null,
   storedLabel: string | null,
@@ -279,12 +295,9 @@ function compareAria(
     factors++;
   }
 
-  // If neither has any ARIA info, it's neutral
   if (factors === 0) return 0.5;
   return score / factors;
 }
-
-// ─── Helper Functions ──────────────────────────────────────────────
 
 function compareSiblings(
   storedPrev: { tagName: string; textContent: string }[],
@@ -342,12 +355,28 @@ function arraysOverlap(a: string[], b: string[]): boolean {
 }
 
 function round(n: number): number {
+  if (!Number.isFinite(n)) return 0;
   return Math.round(n * 1000) / 1000;
 }
 
-/**
- * Simple Levenshtein distance implementation.
- */
+function safeParse<T>(value: string, fallback: T): T {
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function emptyDomContext(): DOMContext {
+  return {
+    parentChain: [],
+    previousSiblings: [],
+    nextSiblings: [],
+    childIndex: 0,
+    siblingCount: 1,
+  };
+}
+
 function levenshtein(a: string, b: string): number {
   const matrix: number[][] = [];
 
@@ -374,3 +403,6 @@ function levenshtein(a: string, b: string): number {
 
   return matrix[b.length][a.length];
 }
+
+// Keep the named helper available for older internal imports/tests.
+export { compareTagName };
