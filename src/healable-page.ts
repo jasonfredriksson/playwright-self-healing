@@ -2,7 +2,7 @@
  * HealablePage — a proxy wrapper around Playwright's Page object.
  *
  * This is the primary API surface of the framework. Instead of using
- * `page.locator()` directly, tests use `healablePage.locator()` which:
+ * `page.locator()` directly, page objects use `healablePage.locator()` which:
  *
  * 1. Tries the original selector
  * 2. On success → snapshots the element state for future healing
