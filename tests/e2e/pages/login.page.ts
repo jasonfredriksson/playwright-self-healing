@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test';
 import { BasePage } from '../../../src/base-page';
 
 export class LoginPage extends BasePage {
@@ -8,6 +9,14 @@ export class LoginPage extends BasePage {
 
   async goto(version: '1' | '2' = '1') {
     await this.healablePage.goto(`/login.html?v=${version}`);
+  }
+
+  async expectWelcome() {
+    await expect(this.page.locator('#status')).toHaveText('Welcome back');
+  }
+
+  async expectStatusVisible() {
+    await expect(this.page.locator('#status')).toBeVisible();
   }
 
   async login(email: string, password: string) {
