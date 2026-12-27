@@ -10,7 +10,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { StorageBackend } from './config';
 import { JsonSnapshotBackend } from './json-store';
-import { openSqliteDatabase, SqliteDatabase, SqliteStatement } from './sqlite-backend';
+import { openSqliteDatabase, SqliteDatabase, SqliteDriver, SqliteStatement } from './sqlite-backend';
 import { ElementSnapshot } from './types';
 
 export class SnapshotStore {
@@ -20,6 +20,7 @@ export class SnapshotStore {
   private getStmt: SqliteStatement | null = null;
   private logStmt: SqliteStatement | null = null;
   readonly backend: 'sqlite' | 'json';
+  readonly sqliteDriver: SqliteDriver | null;
 
   constructor(dbPath: string, storage: StorageBackend = 'auto') {
     const dir = path.dirname(dbPath);
@@ -33,6 +34,7 @@ export class SnapshotStore {
 
     if (this.db) {
       this.backend = 'sqlite';
+      this.sqliteDriver = this.db.driver;
       this.db.pragma('journal_mode = WAL');
       this.db.pragma('busy_timeout = 5000');
       this.db.pragma('foreign_keys = ON');
@@ -47,6 +49,7 @@ export class SnapshotStore {
       );
     } else {
       this.backend = 'json';
+      this.sqliteDriver = null;
       this.json = new JsonSnapshotBackend(dbPath);
     }
   }

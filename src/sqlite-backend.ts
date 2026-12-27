@@ -3,10 +3,14 @@
  *
  * Load drivers through createRequire so both CommonJS and ESM builds can
  * resolve native modules. A bare `require()` is rewritten incorrectly in ESM.
+ *
+ * `__filename` is defined in the CJS build directly and in the ESM build via
+ * tsup's shim (see tsup.config.ts `shims: true`). Resolving relative to the
+ * built file — not `process.cwd()` — is what lets pnpm-style installs find
+ * better-sqlite3 inside the package's own node_modules.
  */
 
 import { createRequire } from 'module';
-import * as path from 'path';
 
 export interface SqliteStatement {
   run(...params: unknown[]): { changes: number };
@@ -14,16 +18,17 @@ export interface SqliteStatement {
   all(...params: unknown[]): any[];
 }
 
+export type SqliteDriver = 'better-sqlite3' | 'node:sqlite';
+
 export interface SqliteDatabase {
+  readonly driver: SqliteDriver;
   exec(sql: string): void;
   prepare(sql: string): SqliteStatement;
   pragma(source: string): unknown;
   close(): void;
 }
 
-const runtimeRequire = createRequire(
-  typeof __filename !== 'undefined' ? __filename : path.join(process.cwd(), 'package.json')
-);
+const runtimeRequire = createRequire(__filename);
 
 export function openSqliteDatabase(dbPath: string): SqliteDatabase | null {
   const better = tryBetterSqlite(dbPath);
@@ -36,6 +41,7 @@ function tryBetterSqlite(dbPath: string): SqliteDatabase | null {
     const BetterSqlite = runtimeRequire('better-sqlite3');
     const db = new BetterSqlite(dbPath);
     return {
+      driver: 'better-sqlite3',
       exec: (sql) => db.exec(sql),
       prepare: (sql) => {
         const stmt = db.prepare(sql);
@@ -59,6 +65,7 @@ function tryNodeSqlite(dbPath: string): SqliteDatabase | null {
     const { DatabaseSync } = runtimeRequire(sqliteModule);
     const db = new DatabaseSync(dbPath);
     return {
+      driver: 'node:sqlite',
       exec: (sql) => db.exec(sql),
       prepare: (sql) => {
         const stmt = db.prepare(sql);
