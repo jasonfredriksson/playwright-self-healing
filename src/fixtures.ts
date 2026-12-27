@@ -12,66 +12,61 @@
  *   });
  */
 
-import { test as base, expect } from '@playwright/test';
+import {
+  test as base,
+  expect,
+  defineConfig as playwrightDefineConfig,
+  PlaywrightTestConfig,
+} from '@playwright/test';
 import { HealablePage } from './healable-page';
 import { HealingEngine } from './healing-engine';
 import { SnapshotStore } from './snapshot-store';
 import { createConfig, HealingConfig } from './config';
+import { normalizeTestFile } from './paths';
 
-// ── Types ──
-
-type HealingFixtures = {
+export type HealingFixtures = {
   /** A Page wrapper with self-healing locator capabilities. */
   healablePage: HealablePage;
 };
 
-type HealingWorkerFixtures = {
+export type HealingWorkerFixtures = {
   /** Override healing config per-project or globally. */
   healingConfig: Partial<HealingConfig>;
+  /** Worker-scoped snapshot store. Closed when the worker exits. */
+  healingStore: SnapshotStore;
+  /** Worker-scoped healing engine bound to the worker store. */
+  healingEngine: HealingEngine;
 };
 
-// ── Worker-scoped shared resources ──
-
-let sharedStore: SnapshotStore | null = null;
-let sharedEngine: HealingEngine | null = null;
-let resolvedConfig: HealingConfig | null = null;
-
-function getSharedResources(overrides: Partial<HealingConfig>) {
-  if (!resolvedConfig) {
-    resolvedConfig = createConfig(overrides);
-  }
-  if (!sharedStore) {
-    sharedStore = new SnapshotStore(resolvedConfig.dbPath);
-  }
-  if (!sharedEngine) {
-    sharedEngine = new HealingEngine(resolvedConfig, sharedStore);
-  }
-  return { config: resolvedConfig, store: sharedStore, engine: sharedEngine };
-}
-
-// ── Extended test fixture ──
-
 export const test = base.extend<HealingFixtures, HealingWorkerFixtures>({
-  // Worker-scoped config option — set in playwright.config.ts
   healingConfig: [{}, { option: true, scope: 'worker' }],
 
-  healablePage: async ({ page, healingConfig }, use, testInfo) => {
-    const { config, engine } = getSharedResources(healingConfig);
+  healingStore: [async ({ healingConfig }, use) => {
+    const config = createConfig(healingConfig);
+    const store = new SnapshotStore(config.dbPath, config.storage);
+    await use(store);
+    store.close();
+  }, { scope: 'worker' }],
 
-    // Reset per-test heal counter
-    engine.resetTestCounter();
+  healingEngine: [async ({ healingConfig, healingStore }, use) => {
+    const engine = new HealingEngine(createConfig(healingConfig), healingStore);
+    await use(engine);
+  }, { scope: 'worker' }],
+
+  healablePage: async ({ page, healingConfig, healingEngine }, use, testInfo) => {
+    const config = createConfig(healingConfig);
+    healingEngine.resetTestCounter();
 
     const healablePage = new HealablePage(
       page,
-      engine,
+      healingEngine,
       config,
-      testInfo.file,
+      normalizeTestFile(testInfo.file),
       testInfo.title
     );
 
     await use(healablePage);
 
-    // After test: attach healing events as annotations for the reporter
     const events = healablePage.getEvents();
     for (const event of events) {
       testInfo.annotations.push({
@@ -93,18 +88,17 @@ export const test = base.extend<HealingFixtures, HealingWorkerFixtures>({
 export { expect };
 
 /**
+ * Typed Playwright config helper so `healingConfig` typechecks in TypeScript projects.
+ */
+export function defineConfig(
+  config: PlaywrightTestConfig<HealingFixtures, HealingWorkerFixtures>
+) {
+  return playwrightDefineConfig(config);
+}
+
+/**
  * Helper to create a standalone HealablePage without fixtures.
- * Useful for integration into existing test setups or custom frameworks.
- *
- * Usage:
- *   import { Page } from '@playwright/test';
- *   import { createHealablePage } from 'playwright-self-healing/fixtures';
- *
- *   const healable = createHealablePage(page, {
- *     testFile: __filename,
- *     testName: 'my test',
- *     config: { verbose: true },
- *   });
+ * Call `healable.dispose()` when finished so the SQLite connection is closed.
  */
 export function createHealablePage(
   page: import('@playwright/test').Page,
@@ -112,17 +106,20 @@ export function createHealablePage(
     testFile: string;
     testName: string;
     config?: Partial<HealingConfig>;
+    store?: SnapshotStore;
   }
 ): HealablePage {
   const config = createConfig(options.config);
-  const store = new SnapshotStore(config.dbPath);
+  const ownsStore = !options.store;
+  const store = options.store ?? new SnapshotStore(config.dbPath, config.storage);
   const engine = new HealingEngine(config, store);
 
   return new HealablePage(
     page,
     engine,
     config,
-    options.testFile,
-    options.testName
+    normalizeTestFile(options.testFile),
+    options.testName,
+    ownsStore ? () => store.close() : undefined
   );
 }

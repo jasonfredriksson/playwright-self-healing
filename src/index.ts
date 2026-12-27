@@ -1,5 +1,5 @@
 /**
- * playwright-self-healing
+ * PSH (playwright-self-healing)
  *
  * Self-healing locator framework for Playwright.
  * Automatically recovers from broken selectors using intelligent
@@ -24,21 +24,19 @@
  *
  * ── Documentation ──
  *
- * See README.md or https://github.com/YOUR_USERNAME/playwright-self-healing
+ * See README.md or https://github.com/jasonfredriksson/playwright-self-healing
  *
  * @packageDocumentation
  */
 
-// Core classes
-export { HealablePage, HealableLocator } from './healable-page';
+export { HealablePage, HealableLocator, HealableFrame } from './healable-page';
 export { HealingEngine } from './healing-engine';
 export { SnapshotStore } from './snapshot-store';
 export { SelfHealingReporter } from './reporter';
+export type { SelfHealingReporterOptions } from './reporter';
 
-// Scoring
 export { computeSimilarity } from './similarity';
 
-// Selector helpers
 export {
   selectorMatchesNoHealPattern,
   selectorMatchesAnyNoHealPattern,
@@ -50,18 +48,18 @@ export {
   buildPlaceholderSelector,
 } from './selector-utils';
 
-// Fixtures
-export { test, expect, createHealablePage } from './fixtures';
+export { test, expect, createHealablePage, defineConfig } from './fixtures';
+export type { HealingFixtures, HealingWorkerFixtures } from './fixtures';
 
-// Configuration
 export {
   HealingConfig,
   SimilarityWeights,
   DEFAULT_CONFIG,
   createConfig,
+  defineHealingConfig,
 } from './config';
+export type { StorageBackend } from './config';
 
-// Types
 export type {
   ElementSnapshot,
   CandidateElement,
