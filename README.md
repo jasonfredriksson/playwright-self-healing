@@ -104,12 +104,12 @@ On the first run, the framework snapshots every element. On subsequent runs, if 
             |
             v
     +----------------+
-    | Wait for the   |--- Found --->  Snapshot for future healing
-    | original       |                          Done
-    | selector       |
+    | Probe original |--- Found --->  Snapshot for future healing
+    | then grace     |                          Done
+    | wait           |
     +-------+--------+
             |
-     Timeout / missing
+     Still missing
             |
             v
     +----------------+
@@ -183,9 +183,10 @@ export default defineConfig({
 | `domContextDepth` | `number` | `3` | Levels of parent/sibling context to capture |
 | `noHealPatterns` | `string[]` | `['assert','expect',...]` | Whole-token selector patterns that are never healed |
 | `timeout` | `number` | `30000` | Max wait (ms) for a locator; action `timeout` options override this |
-| `probeTimeout` | `number` | `1000` | Fast lookup (ms) used only when `fastHeal` is `true` |
+| `probeTimeout` | `number` | `1000` | Fast initial lookup (ms) before a locator is treated as missing |
+| `healGraceTimeout` | `number` | `2000` | Extra wait (ms) for a slow original locator before healing starts |
 | `failOnReview` | `boolean` | `false` | If `true`, review-tier heals are recorded and the test fails before the action runs |
-| `fastHeal` | `boolean` | `false` | If `true`, healing may start after `probeTimeout` instead of waiting the full timeout |
+| `fastHeal` | `boolean` | `false` | If `true`, healing may start immediately after `probeTimeout` |
 | `healAbsenceQueries` | `boolean` | `false` | If `true`, `count()` / `isVisible()` / `isHidden()` may heal a missing locator |
 | `minAmbiguityMargin` | `number` | `0.05` | Reject a heal when the top two candidates are closer than this margin |
 | `maxCandidates` | `number` | `200` | Maximum candidates scored after visibility and relevance prefiltering |
@@ -408,7 +409,7 @@ The framework snapshots every element but can't heal anything yet. Tests run nor
 It's designed not to. Assertions are never healed. Confidence thresholds, the review tier, and heal limits add multiple layers of protection.
 
 **Q: Does it slow down my tests?**
-Negligibly on the passing path. Snapshot capture adds a few milliseconds per element. By default, healing starts only after the locator timeout so slow-loading elements are not replaced. Set `fastHeal: true` if you prefer the older probe-then-heal timing.
+Negligibly on the passing path. Snapshot capture adds a few milliseconds per element. By default, healing starts after `probeTimeout` plus `healGraceTimeout` (about 3 seconds) so slow-loading elements still have a chance to appear. Set `fastHeal: true` if you prefer healing immediately after the probe.
 
 **Q: What about dynamic content?**
 Multi-dimensional scoring handles this. Even if an ID changes, text, structure, and position still identify the element.

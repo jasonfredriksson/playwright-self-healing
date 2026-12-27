@@ -15,9 +15,9 @@ This release prepares the first npm publish after `1.0.0`. GitHub already contai
 - Empty text and empty attribute maps no longer award a free perfect score, and an element's own class list is compared
 - Ambiguous heals, where the top two candidates are closer than `minAmbiguityMargin`, are rejected
 - `count()`, `isVisible()`, and `isHidden()` no longer heal by default, so absence checks cannot latch onto a similar remaining element
-- Locator resolution waits the action timeout before healing, so a slow-loading original element is not replaced by a lookalike
+- Locator resolution waits `probeTimeout` plus `healGraceTimeout` before healing, so a slow-loading original element is not replaced by a lookalike and a broken selector does not wait the full action timeout
 - Strict-mode violations are rethrown instead of being treated as missing elements
-- Snapshot keys use portable paths relative to the working directory, with a fallback lookup for older absolute-path keys
+- Snapshot keys use portable paths relative to the working directory, with fallback lookup for older absolute-path keys and 1.0.0/1.1.0 shorthand selector strings
 - Healing a locator updates the original snapshot instead of writing an orphan row for the generated selector
 - Visual scoring uses the recorded viewport and document-relative coordinates
 - Candidate scanning skips hidden nodes, ranks relevant matches before the cap, and walks open shadow roots
@@ -29,14 +29,15 @@ This release prepares the first npm publish after `1.0.0`. GitHub already contai
 ### Added
 - Locator chaining: `first()`, `last()`, `nth()`, `filter()`, nested `locator()` / `getBy*()`
 - `getByAltText()`, `getByTitle()`, `frameLocator()`, `clear()`, `pressSequentially()`, `waitFor()`, `setInputFiles()`, and `all()`
-- Config options: `fastHeal`, `healAbsenceQueries`, `minAmbiguityMargin`, `maxCandidates`, `storage`, `redactSensitiveData`, `healingLogLimit`
+- Config options: `fastHeal`, `healGraceTimeout`, `healAbsenceQueries`, `minAmbiguityMargin`, `maxCandidates`, `storage`, `redactSensitiveData`, `healingLogLimit`
 - `defineConfig()` and `defineHealingConfig()` helpers for typed Playwright configs
 - Dual CommonJS and ESM package builds
 - JSON snapshot storage fallback when SQLite cannot be loaded
 - Playwright Page Object Model browser tests, plus Firefox and WebKit smoke coverage
 
 ### Changed
-- Default healing waits for the configured `timeout` before searching for a replacement. Set `fastHeal: true` to restore the 1.1.0 probe-then-heal timing
+- Default healing waits `probeTimeout` plus `healGraceTimeout` before searching for a replacement. Set `fastHeal: true` to restore the 1.1.0 probe-then-heal timing
+- Exported `buildRoleSelector()`, `buildTextSelector()`, `buildLabelSelector()`, and `buildPlaceholderSelector()` now return canonical snapshot keys such as `getByRole("button", name="Sign in")` instead of Playwright selector strings. Runtime queries use native `getBy*` APIs; the builders remain for compatibility.
 - `captureScreenshots` is deprecated and ignored. Existing configs continue to load
 - `better-sqlite3` is an optional dependency. Existing `.healing-data/snapshots.db` files are still used when SQLite is available
 - Documentation introduces the library as PSH while keeping the npm package name `playwright-self-healing`
@@ -44,7 +45,8 @@ This release prepares the first npm publish after `1.0.0`. GitHub already contai
 ### Migration
 - Re-run tests once after upgrading so snapshots are rewritten with portable keys, redacted attributes, and viewport metadata. Older snapshots are still read when possible
 - If CI depended on `count()` or `isVisible()` healing a missing element, pass `healAbsenceQueries: true`
-- If a suite depended on healing after the 1 second probe, pass `fastHeal: true` or lower the action `timeout`
+- If a suite depended on healing immediately after the 1 second probe, pass `fastHeal: true`
+- If a custom `dbPath` is used, pass the same path to the reporter as `{ dbPath: '...' }` so run-wide heal counts reset between runs
 - Call `healable.dispose()` after `createHealablePage()` in standalone scripts
 - Do not commit `.healing-data/` and avoid uploading it from environments that contain secrets
 

@@ -43,7 +43,6 @@ try {
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA busy_timeout = 5000');
   }
-  const dbPath = path.join(dataDir, DB_FILE);
   db.exec(`
     CREATE TABLE IF NOT EXISTS element_snapshots (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
