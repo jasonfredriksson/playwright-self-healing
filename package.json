@@ -1,24 +1,46 @@
 {
   "name": "playwright-self-healing",
-  "version": "1.1.0",
-  "description": "Self-healing locator framework for Playwright. Automatically recovers from broken selectors using intelligent DOM comparison — while ensuring real bugs are never masked.",
+  "version": "1.2.0",
+  "description": "PSH: self-healing locator framework for Playwright. Automatically recovers from broken selectors using intelligent DOM comparison — while ensuring real bugs are never masked.",
   "main": "dist/index.js",
+  "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "fixtures": ["dist/fixtures.d.ts"],
+      "reporter": ["dist/reporter.d.ts"]
+    }
+  },
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "require": "./dist/index.js",
-      "import": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
     },
     "./fixtures": {
-      "types": "./dist/fixtures.d.ts",
-      "require": "./dist/fixtures.js",
-      "import": "./dist/fixtures.js"
+      "import": {
+        "types": "./dist/fixtures.d.mts",
+        "default": "./dist/fixtures.mjs"
+      },
+      "require": {
+        "types": "./dist/fixtures.d.ts",
+        "default": "./dist/fixtures.js"
+      }
     },
     "./reporter": {
-      "types": "./dist/reporter.d.ts",
-      "require": "./dist/reporter.js",
-      "import": "./dist/reporter.js"
+      "import": {
+        "types": "./dist/reporter.d.mts",
+        "default": "./dist/reporter.mjs"
+      },
+      "require": {
+        "types": "./dist/reporter.d.ts",
+        "default": "./dist/reporter.js"
+      }
     }
   },
   "bin": {
@@ -32,12 +54,15 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsup",
     "prepublishOnly": "npm run build",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "test": "vitest run && playwright test -c playwright.e2e.config.ts",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test -c playwright.e2e.config.ts",
+    "test:watch": "vitest",
+    "check:package": "npm run build && node scripts/check-package.js && attw --pack ."
   },
   "keywords": [
     "playwright",
@@ -75,13 +100,15 @@
       "optional": false
     }
   },
-  "dependencies": {
+  "optionalDependencies": {
     "better-sqlite3": "^12.10.0"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.6",
     "@playwright/test": "^1.66.1",
     "@types/better-sqlite3": "^7.6.8",
     "@types/node": "^22.0.0",
+    "tsup": "^9.0.0",
     "typescript": "^5.9.3",
     "vitest": "^2.0.0"
   }
