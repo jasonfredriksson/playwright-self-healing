@@ -2,6 +2,14 @@
  * Shared type definitions for the self-healing framework.
  */
 
+import type { Frame, Locator, Page } from '@playwright/test';
+
+/** Root that can create Playwright locators (page, frame, or parent locator). */
+export type LocatorScope = Page | Frame | Locator;
+
+/** Factory that builds a Playwright locator from a page or frame. */
+export type LocatorFactory = (scope: LocatorScope) => Locator;
+
 /** Captured snapshot of an element's state when the test last passed. */
 export interface ElementSnapshot {
   id?: number;
@@ -21,7 +29,7 @@ export interface ElementSnapshot {
   attributes: string;
   /** JSON-serialized DOM context (parent chain, siblings). */
   domContext: string;
-  /** Bounding box as JSON: { x, y, width, height }. */
+  /** Bounding box as JSON: { x, y, width, height, viewportWidth?, viewportHeight? }. */
   boundingBox: string | null;
   /** ARIA role if present. */
   ariaRole: string | null;
@@ -31,6 +39,14 @@ export interface ElementSnapshot {
   capturedAt: string;
   /** The selector that was actually used (may differ from original after healing). */
   resolvedSelector: string;
+}
+
+/** Snapshot with JSON fields parsed once for scoring. */
+export interface ParsedSnapshot {
+  snapshot: ElementSnapshot;
+  attributes: Record<string, string>;
+  domContext: DOMContext;
+  boundingBox: BoundingBox | null;
 }
 
 /** A candidate element found on the current page during healing. */
@@ -52,6 +68,10 @@ export interface BoundingBox {
   y: number;
   width: number;
   height: number;
+  /** Viewport width at capture time. */
+  viewportWidth?: number;
+  /** Viewport height at capture time. */
+  viewportHeight?: number;
 }
 
 /** Structural context of an element in the DOM tree. */

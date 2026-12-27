@@ -7,7 +7,7 @@
     "report": "npx playwright show-report"
   },
   "devDependencies": {
-    "@playwright/test": "^1.48.0",
-    "playwright-self-healing": "^1.0.0"
+    "@playwright/test": "^1.66.1",
+    "playwright-self-healing": "^1.2.0"
   }
 }

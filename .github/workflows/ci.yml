@@ -25,8 +25,8 @@ jobs:
 
       - run: npm ci
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Lint
         run: npm run lint
@@ -36,6 +36,9 @@ jobs:
 
       - name: Test
         run: npm test
+
+      - name: Check documented examples
+        run: npm run check:examples
 
   publish-dry-run:
     runs-on: ubuntu-latest
@@ -51,3 +54,4 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm pack --dry-run
+      - run: npm run check:package

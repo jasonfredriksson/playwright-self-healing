@@ -1,6 +1,21 @@
 # Basic Usage Example
 
-This example demonstrates how to integrate `playwright-self-healing` into an existing Playwright test suite.
+A minimal Playwright + PSH suite, structured as a Page Object Model.
+
+```
+examples/basic-usage/
+├── pages/
+│   ├── LoginPage.ts        # locators, actions, and assertions for the login screen
+│   └── DashboardPage.ts    # locators, actions, and assertions for the dashboard
+├── app/                    # small sample app (login, dashboard, settings, profile)
+├── server.js               # static server for the sample app
+├── tests/
+│   ├── fixtures.ts         # registers page objects as Playwright fixtures
+│   └── login.spec.ts       # test cases that call action methods only
+└── playwright.config.ts
+```
+
+Tests never declare locators — they call `loginPage.login(...)`.
 
 ## Setup
 
@@ -8,8 +23,9 @@ This example demonstrates how to integrate `playwright-self-healing` into an exi
 cd examples/basic-usage
 npm install
 npx playwright install
-npx self-healing-init
 ```
+
+No separate init step. PSH creates `.healing-data/` on first run.
 
 ## Run
 
@@ -17,7 +33,4 @@ npx self-healing-init
 npx playwright test
 ```
 
-## What's Here
-
-- `playwright.config.ts` — Shows how to configure the reporter and healing options
-- `tests/login.spec.ts` — Example tests using `healablePage`
+Playwright starts the sample app from `server.js` automatically.

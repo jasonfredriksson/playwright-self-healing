@@ -6,14 +6,14 @@ Thanks for your interest in contributing! This document covers the development w
 
 1. **Clone the repo:**
    ```bash
-   git clone https://github.com/YOUR_USERNAME/playwright-self-healing.git
+   git clone https://github.com/jasonfredriksson/playwright-self-healing.git
    cd playwright-self-healing
    ```
 
 2. **Install dependencies:**
    ```bash
    npm install
-   npx playwright install chromium
+   npx playwright install chromium firefox webkit
    ```
 
 3. **Build:**
@@ -24,6 +24,7 @@ Thanks for your interest in contributing! This document covers the development w
 4. **Run tests:**
    ```bash
    npm test
+   npm run check:package
    ```
 
 ## Project Structure
@@ -31,19 +32,25 @@ Thanks for your interest in contributing! This document covers the development w
 ```
 src/
 ├── index.ts              # Package entry point and exports
+├── base-page.ts          # BasePage POM base class
 ├── config.ts             # Configuration types and defaults
 ├── types.ts              # Shared type definitions
-├── fixtures.ts           # Playwright test fixtures
-├── healable-page.ts      # Page and Locator proxy wrappers
+├── fixtures.ts           # Playwright test fixtures + definePageObjects()
+├── healable-page.ts      # Page and frame proxy wrappers
+├── healable-locator.ts   # Healing locator wrapper
 ├── healing-engine.ts     # Core healing orchestration
 ├── similarity.ts         # Element comparison and scoring
-├── snapshot-store.ts     # SQLite persistence layer
-├── selector-utils.ts     # Playwright shorthand selector builders
+├── snapshot-store.ts     # SQLite/JSON persistence layer
+├── selector-utils.ts     # Native Playwright locator descriptors
 ├── no-heal.ts            # Token-aware no-heal pattern matching
 └── reporter.ts           # Custom Playwright reporter
 tests/
 ├── unit/                 # Vitest unit tests
-└── integration/          # Playwright healing integration tests
+├── integration/          # Playwright healing integration tests
+└── e2e/                  # Page Object Model browser tests
+scripts/
+├── check-package.js      # CJS/ESM + pnpm-isolation packaging check
+└── check-examples.js     # Verifies examples compile and have no inline locators
 ```
 
 ## Making Changes
@@ -70,7 +77,7 @@ All scoring logic lives in `similarity.ts`. Each comparison function returns a v
 ## Code Guidelines
 
 - **TypeScript strict mode** — all code must pass `tsc --strict`
-- **No runtime dependencies beyond** `better-sqlite3` — keep the package lightweight
+- **Keep runtime dependencies minimal** — SQLite is preferred, with a JSON fallback when native SQLite cannot load
 - **Every healing decision must be explainable** — if you add scoring logic, add corresponding explanation text in `healing-engine.ts`
 - **Never heal assertions** — this is a core safety invariant. No code path should modify `expect()` behavior.
 - **Test your changes** — add unit tests for new scoring logic, integration tests for new locator strategies

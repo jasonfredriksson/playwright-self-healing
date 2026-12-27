@@ -5,6 +5,8 @@
  * and storage paths. All values can be overridden at runtime.
  */
 
+export type StorageBackend = 'auto' | 'sqlite' | 'json';
+
 export interface HealingConfig {
   /** Minimum confidence score (0-1) to auto-heal a locator. Below this, the heal is flagged for review. */
   confidenceThreshold: number;
@@ -21,7 +23,10 @@ export interface HealingConfig {
   /** Path to the SQLite database file for snapshot storage. */
   dbPath: string;
 
-  /** Whether to capture screenshots as part of element snapshots. */
+  /**
+   * @deprecated Screenshots are not captured. The option is accepted so existing
+   * configs keep working, but it has no effect.
+   */
   captureScreenshots: boolean;
 
   /** Whether to log detailed healing events to the console during runs. */
@@ -52,16 +57,55 @@ export interface HealingConfig {
   timeout: number;
 
   /**
-   * Fast initial lookup (ms) before attempting to heal a missing locator.
-   * Keeps broken selectors from waiting the full action timeout.
+   * Fast initial lookup (ms) before considering a locator missing.
    */
   probeTimeout: number;
 
   /**
-   * When true, review-tier heals are applied and recorded, then the test fails
-   * so CI can require a human to confirm the replacement.
+   * Extra wait (ms) after `probeTimeout` for a slow-loading original locator
+   * before healing starts. Ignored when `fastHeal` is true.
+   */
+  healGraceTimeout: number;
+
+  /**
+   * When true, review-tier heals are recorded and the test fails *before*
+   * the action runs, so CI can require a human to confirm the replacement.
    */
   failOnReview: boolean;
+
+  /**
+   * When true, healing may start immediately after `probeTimeout`.
+   * Default false: wait `healGraceTimeout` as well so slow-loading elements
+   * still have a chance to appear.
+   */
+  fastHeal: boolean;
+
+  /**
+   * When true, `count()`, `isVisible()`, and `isHidden()` may heal a missing
+   * locator. Default false so absence checks cannot mask a deleted element.
+   */
+  healAbsenceQueries: boolean;
+
+  /**
+   * If the top two candidates are closer than this margin, the heal is
+   * rejected as ambiguous instead of picking the first match in DOM order.
+   */
+  minAmbiguityMargin: number;
+
+  /** Maximum number of candidates scored after visibility and relevance prefiltering. */
+  maxCandidates: number;
+
+  /**
+   * Storage backend. `auto` prefers SQLite (`better-sqlite3`, then `node:sqlite`)
+   * and falls back to a JSON file store when native SQLite cannot be loaded.
+   */
+  storage: StorageBackend;
+
+  /** Redact sensitive attribute values before snapshots are persisted. */
+  redactSensitiveData: boolean;
+
+  /** Maximum healing_log rows to retain. Older rows are pruned automatically. */
+  healingLogLimit: number;
 }
 
 export interface SimilarityWeights {
@@ -106,19 +150,44 @@ export const DEFAULT_CONFIG: HealingConfig = {
   ],
   timeout: 30000,
   probeTimeout: 1000,
+  healGraceTimeout: 2000,
   failOnReview: false,
+  fastHeal: false,
+  healAbsenceQueries: false,
+  minAmbiguityMargin: 0.05,
+  maxCandidates: 200,
+  storage: 'auto',
+  redactSensitiveData: true,
+  healingLogLimit: 5000,
 };
+
+let warnedCaptureScreenshots = false;
 
 /**
  * Merges a partial config with the defaults.
  */
 export function createConfig(overrides: Partial<HealingConfig> = {}): HealingConfig {
+  if (overrides.captureScreenshots && !warnedCaptureScreenshots) {
+    warnedCaptureScreenshots = true;
+    console.warn(
+      '[playwright-self-healing] captureScreenshots is deprecated and ignored. Screenshots are not stored in snapshots.'
+    );
+  }
+
   return {
     ...DEFAULT_CONFIG,
     ...overrides,
+    captureScreenshots: false,
     similarityWeights: {
       ...DEFAULT_CONFIG.similarityWeights,
       ...(overrides.similarityWeights || {}),
     },
   };
+}
+
+/**
+ * Identity helper that types a healing config object for playwright.config.ts.
+ */
+export function defineHealingConfig(config: Partial<HealingConfig>): Partial<HealingConfig> {
+  return config;
 }

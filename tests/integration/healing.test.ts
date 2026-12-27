@@ -135,8 +135,11 @@ describe('Playwright healing integration', () => {
     expect(harness.healable.getEvents()[0].healed).toBe(true);
   });
 
-  it('heals a broken locator without waiting a hardcoded five seconds', async () => {
-    harness = await createHarness({ probeTimeout: 200, timeout: 4000 }, 'fast heal');
+  it('heals a broken locator promptly with default timeout settings', async () => {
+    harness = await createHarness(
+      { probeTimeout: 200, healGraceTimeout: 300, timeout: 30000 },
+      'prompt heal'
+    );
     await setHtml(
       harness.page,
       '<button id="continue-btn" type="button">Continue</button>'
@@ -153,6 +156,7 @@ describe('Playwright healing integration', () => {
     const elapsed = Date.now() - started;
 
     expect(elapsed).toBeLessThan(2500);
+    expect(elapsed).toBeLessThan(30000);
     expect(harness.healable.getEvents()[0].healed).toBe(true);
   });
 

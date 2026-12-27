@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createConfig, DEFAULT_CONFIG } from '../../src/config';
 
+
 describe('healing config', () => {
   it('defaults to a fast probe and Playwright-like action timeout', () => {
     expect(DEFAULT_CONFIG.probeTimeout).toBeLessThan(5000);
@@ -19,5 +20,13 @@ describe('healing config', () => {
     expect(config.probeTimeout).toBe(200);
     expect(config.failOnReview).toBe(true);
     expect(config.confidenceThreshold).toBe(DEFAULT_CONFIG.confidenceThreshold);
+  });
+
+  it('deprecates captureScreenshots without throwing', () => {
+    const config = createConfig({ captureScreenshots: true });
+    expect(config.captureScreenshots).toBe(false);
+    expect(DEFAULT_CONFIG.healAbsenceQueries).toBe(false);
+    expect(DEFAULT_CONFIG.fastHeal).toBe(false);
+    expect(DEFAULT_CONFIG.healGraceTimeout).toBe(2000);
   });
 });

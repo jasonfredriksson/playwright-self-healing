@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 
 /**
- * CLI initializer for playwright-self-healing.
+ * Optional CLI initializer for playwright-self-healing.
+ *
+ * Nothing needs to be run before writing tests: the snapshot store creates
+ * `.healing-data/` on first use and the reporter creates its own output
+ * directory. This command is a convenience for suites that want the
+ * directory and `.gitignore` entry set up ahead of time.
  *
  * Run: npx self-healing-init
- *
- * Creates the snapshot database and optionally scaffolds
- * configuration into the user's playwright.config.ts.
  */
 
 const path = require('path');
@@ -16,25 +18,37 @@ const HEALING_DIR = '.healing-data';
 const DB_FILE = 'snapshots.db';
 
 console.log('');
-console.log('🩹 playwright-self-healing — Setup');
-console.log('─'.repeat(45));
+console.log('playwright-self-healing — optional setup');
+console.log('(the runtime auto-creates these on first use; this is just convenience)');
 console.log('');
 
-// 1. Create .healing-data directory
 const dataDir = path.join(process.cwd(), HEALING_DIR);
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
-  console.log(`✅ Created ${HEALING_DIR}/ directory`);
+  console.log(`created ${HEALING_DIR}/`);
 } else {
-  console.log(`✓  ${HEALING_DIR}/ already exists`);
+  console.log(`${HEALING_DIR}/ already exists`);
 }
 
-// 2. Initialize the SQLite database
+const reportsDir = path.join(dataDir, 'reports');
+if (!fs.existsSync(reportsDir)) {
+  fs.mkdirSync(reportsDir, { recursive: true });
+  console.log(`created ${HEALING_DIR}/reports/`);
+}
+
 try {
-  const Database = require('better-sqlite3');
-  const dbPath = path.join(dataDir, DB_FILE);
-  const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
+  let db;
+  try {
+    const Database = require('better-sqlite3');
+    db = new Database(path.join(dataDir, DB_FILE));
+    db.pragma('journal_mode = WAL');
+    db.pragma('busy_timeout = 5000');
+  } catch {
+    const { DatabaseSync } = require('node:sqlite');
+    db = new DatabaseSync(path.join(dataDir, DB_FILE));
+    db.exec('PRAGMA journal_mode = WAL');
+    db.exec('PRAGMA busy_timeout = 5000');
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS element_snapshots (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -68,63 +82,32 @@ try {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_healing_test ON healing_log(test_file, test_name);
+    CREATE TABLE IF NOT EXISTS heal_runs (
+      run_id TEXT PRIMARY KEY,
+      heal_count INTEGER NOT NULL DEFAULT 0
+    );
   `);
   db.close();
-  console.log(`✅ Database initialized at ${HEALING_DIR}/${DB_FILE}`);
+  console.log(`initialized ${HEALING_DIR}/${DB_FILE}`);
 } catch (err) {
-  console.error(`❌ Failed to initialize database: ${err.message}`);
-  console.log('   Make sure better-sqlite3 is installed: npm install better-sqlite3');
+  console.warn(`SQLite not available (${err.message}); runtime will fall back to JSON storage.`);
 }
 
-// 3. Add .healing-data to .gitignore if not already there
 const gitignorePath = path.join(process.cwd(), '.gitignore');
 if (fs.existsSync(gitignorePath)) {
   const content = fs.readFileSync(gitignorePath, 'utf-8');
   if (!content.includes('.healing-data')) {
-    fs.appendFileSync(gitignorePath, '\n# Self-healing test snapshots\n.healing-data/\n');
-    console.log('✅ Added .healing-data/ to .gitignore');
+    fs.appendFileSync(gitignorePath, '\n# playwright-self-healing snapshots\n.healing-data/\n');
+    console.log('added .healing-data/ to .gitignore');
   } else {
-    console.log('✓  .healing-data/ already in .gitignore');
+    console.log('.healing-data/ already in .gitignore');
   }
 } else {
-  fs.writeFileSync(gitignorePath, '# Self-healing test snapshots\n.healing-data/\n');
-  console.log('✅ Created .gitignore with .healing-data/');
+  fs.writeFileSync(gitignorePath, '# playwright-self-healing snapshots\n.healing-data/\n');
+  console.log('created .gitignore with .healing-data/');
 }
 
-// 4. Create reports directory
-const reportsDir = path.join(dataDir, 'reports');
-if (!fs.existsSync(reportsDir)) {
-  fs.mkdirSync(reportsDir, { recursive: true });
-  console.log(`✅ Created ${HEALING_DIR}/reports/ directory`);
-}
-
-// 5. Print next steps
 console.log('');
-console.log('─'.repeat(45));
-console.log('');
-console.log('📋 Next steps:');
-console.log('');
-console.log('  1. Add the reporter to your playwright.config.ts:');
-console.log('');
-console.log('     reporter: [');
-console.log("       ['html'],");
-console.log("       ['playwright-self-healing/reporter'],");
-console.log('     ],');
-console.log('');
-console.log('  2. Import fixtures in your test files:');
-console.log('');
-console.log("     import { test, expect } from 'playwright-self-healing/fixtures';");
-console.log('');
-console.log('  3. Use healablePage instead of page:');
-console.log('');
-console.log("     test('my test', async ({ healablePage }) => {");
-console.log("       await healablePage.goto('https://myapp.com');");
-console.log("       await healablePage.locator('#btn').click();");
-console.log('     });');
-console.log('');
-console.log('  4. Run your tests:');
-console.log('');
-console.log('     npx playwright test');
-console.log('');
-console.log('🩹 Happy healing!');
+console.log('Next: declare page objects in pages/, register them with definePageObjects()');
+console.log('in a fixtures module, and write tests in terms of user actions. See the README.');
 console.log('');

@@ -20,7 +20,8 @@ import type {
   TestResult,
   FullResult,
 } from '@playwright/test/reporter';
-import { HealingEvent } from './types';
+import { HealingEvent, ScoreBreakdown } from './types';
+import { writeRunId } from './run-id';
 
 interface HealingReportData {
   summary: {
@@ -36,54 +37,69 @@ interface HealingReportData {
   generatedAt: string;
 }
 
+export interface SelfHealingReporterOptions {
+  outputDir?: string;
+  dbPath?: string;
+}
+
 export class SelfHealingReporter implements Reporter {
   private allEvents: HealingEvent[] = [];
   private outputDir: string = '.healing-data/reports';
+  private dbPath: string = '.healing-data/snapshots.db';
   private totalTests: number = 0;
+  private seenTests: Set<string> = new Set();
   private testsWithHealing: Set<string> = new Set();
 
-  onBegin(config: FullConfig, suite: Suite) {
+  constructor(options: SelfHealingReporterOptions = {}) {
+    if (options.outputDir) this.outputDir = options.outputDir;
+    if (options.dbPath) this.dbPath = options.dbPath;
+  }
+
+  onBegin(config: FullConfig, _suite: Suite) {
     console.log('\n🩹 Self-Healing Reporter initialized\n');
-    this.outputDir = path.join(config.rootDir, '.healing-data', 'reports');
+    if (!path.isAbsolute(this.outputDir)) {
+      this.outputDir = path.join(config.rootDir, this.outputDir);
+    }
     if (!fs.existsSync(this.outputDir)) {
       fs.mkdirSync(this.outputDir, { recursive: true });
     }
+    const dbPath = path.isAbsolute(this.dbPath) ? this.dbPath : path.join(config.rootDir, this.dbPath);
+    writeRunId(dbPath);
   }
 
-  onTestBegin(test: TestCase, result: TestResult) {
-    this.totalTests++;
+  onTestBegin(test: TestCase, _result: TestResult) {
+    const id = test.id || test.titlePath().join(' > ');
+    if (!this.seenTests.has(id)) {
+      this.seenTests.add(id);
+      this.totalTests++;
+    }
   }
 
   onTestEnd(test: TestCase, result: TestResult) {
-    // Extract healing events from test annotations
     const healingAnnotations = result.annotations?.filter(
       (a) => a.type === 'self-healing'
     );
 
     if (healingAnnotations && healingAnnotations.length > 0) {
       for (const annotation of healingAnnotations) {
-        try {
-          const event: HealingEvent = JSON.parse(annotation.description || '{}');
-          this.allEvents.push(event);
-          this.testsWithHealing.add(`${test.titlePath().join(' > ')}`);
-          this.printEventToConsole(event, test);
-        } catch {
-          // Ignore malformed annotations
-        }
+        const event = parseHealingEvent(annotation.description);
+        if (!event) continue;
+        this.allEvents.push(event);
+        this.testsWithHealing.add(`${test.titlePath().join(' > ')}`);
+        this.printEventToConsole(event, test);
       }
     }
   }
 
-  async onEnd(result: FullResult) {
-    if (this.allEvents.length === 0) {
-      console.log('\n🩹 No healing events in this run.\n');
-      return;
-    }
-
+  async onEnd(_result: FullResult) {
     const report = this.buildReport();
     this.printSummary(report);
     this.writeJsonReport(report);
     this.writeHtmlReport(report);
+
+    if (this.allEvents.length === 0) {
+      console.log('\n🩹 No healing events in this run.\n');
+    }
   }
 
   private printEventToConsole(event: HealingEvent, test: TestCase): void {
@@ -163,7 +179,7 @@ export class SelfHealingReporter implements Reporter {
     fs.writeFileSync(filePath, html);
   }
 
-  private generateHtml(report: HealingReportData): string {
+  generateHtml(report: HealingReportData): string {
     const s = report.summary;
 
     const eventRows = report.events
@@ -172,12 +188,12 @@ export class SelfHealingReporter implements Reporter {
         const statusText = !e.healed ? 'Failed' : e.needsReview ? 'Needs Review' : 'Healed';
         const breakdownHtml = e.scoreBreakdown
           ? `<div class="breakdown">
-              <div class="bar"><span style="width:${e.scoreBreakdown.textContent * 100}%"></span> Text: ${(e.scoreBreakdown.textContent * 100).toFixed(0)}%</div>
-              <div class="bar"><span style="width:${e.scoreBreakdown.tagName * 100}%"></span> Tag: ${(e.scoreBreakdown.tagName * 100).toFixed(0)}%</div>
-              <div class="bar"><span style="width:${e.scoreBreakdown.attributes * 100}%"></span> Attrs: ${(e.scoreBreakdown.attributes * 100).toFixed(0)}%</div>
-              <div class="bar"><span style="width:${e.scoreBreakdown.structure * 100}%"></span> Structure: ${(e.scoreBreakdown.structure * 100).toFixed(0)}%</div>
-              <div class="bar"><span style="width:${e.scoreBreakdown.visualPosition * 100}%"></span> Position: ${(e.scoreBreakdown.visualPosition * 100).toFixed(0)}%</div>
-              <div class="bar"><span style="width:${e.scoreBreakdown.ariaRole * 100}%"></span> ARIA: ${(e.scoreBreakdown.ariaRole * 100).toFixed(0)}%</div>
+              ${breakdownBar('Text', e.scoreBreakdown.textContent)}
+              ${breakdownBar('Tag', e.scoreBreakdown.tagName)}
+              ${breakdownBar('Attrs', e.scoreBreakdown.attributes)}
+              ${breakdownBar('Structure', e.scoreBreakdown.structure)}
+              ${breakdownBar('Position', e.scoreBreakdown.visualPosition)}
+              ${breakdownBar('ARIA', e.scoreBreakdown.ariaRole)}
             </div>`
           : '';
 
@@ -187,8 +203,8 @@ export class SelfHealingReporter implements Reporter {
             <td>${escapeHtml(e.testName)}</td>
             <td><code>${escapeHtml(e.originalSelector)}</code></td>
             <td><code>${escapeHtml(e.healedSelector || 'N/A')}</code></td>
-            <td>${(e.confidence * 100).toFixed(1)}%</td>
-            <td>${breakdownHtml}</td>
+            <td>${clampPercent(e.confidence * 100).toFixed(1)}%</td>
+            <td>${breakdownHtml}<pre class="explanation">${escapeHtml(e.explanation || '')}</pre></td>
           </tr>`;
       })
       .join('\n');
@@ -224,12 +240,13 @@ export class SelfHealingReporter implements Reporter {
     .breakdown { font-size: 12px; }
     .bar { margin: 2px 0; display: flex; align-items: center; gap: 8px; }
     .bar span { display: inline-block; height: 8px; background: #3b82f6; border-radius: 4px; min-width: 2px; }
+    .explanation { white-space: pre-wrap; font-size: 12px; color: #555; margin-top: 8px; }
   </style>
 </head>
 <body>
   <div class="container">
     <h1>🩹 Self-Healing Test Report</h1>
-    <p class="subtitle">Generated: ${new Date(report.generatedAt).toLocaleString()}</p>
+    <p class="subtitle">Generated: ${escapeHtml(new Date(report.generatedAt).toLocaleString())}</p>
 
     <div class="summary-grid">
       <div class="summary-card">
@@ -253,7 +270,7 @@ export class SelfHealingReporter implements Reporter {
         <div class="label">Failed Heals</div>
       </div>
       <div class="summary-card">
-        <div class="value">${(s.averageConfidence * 100).toFixed(0)}%</div>
+        <div class="value">${clampPercent(s.averageConfidence * 100).toFixed(0)}%</div>
         <div class="label">Avg Confidence</div>
       </div>
     </div>
@@ -279,12 +296,68 @@ export class SelfHealingReporter implements Reporter {
   }
 }
 
-function escapeHtml(str: string): string {
+function parseHealingEvent(description: string | undefined): HealingEvent | null {
+  if (!description) return null;
+  try {
+    const parsed = JSON.parse(description) as Partial<HealingEvent>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (typeof parsed.originalSelector !== 'string' || typeof parsed.testName !== 'string') {
+      return null;
+    }
+    return {
+      testFile: String(parsed.testFile || ''),
+      testName: parsed.testName,
+      originalSelector: parsed.originalSelector,
+      healedSelector: parsed.healedSelector ?? null,
+      confidence: clampUnit(parsed.confidence),
+      needsReview: Boolean(parsed.needsReview),
+      healed: Boolean(parsed.healed),
+      explanation: String(parsed.explanation || ''),
+      scoreBreakdown: sanitizeBreakdown(parsed.scoreBreakdown),
+      timestamp: String(parsed.timestamp || new Date().toISOString()),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeBreakdown(value: ScoreBreakdown | null | undefined): ScoreBreakdown | null {
+  if (!value || typeof value !== 'object') return null;
+  return {
+    textContent: clampUnit(value.textContent),
+    tagName: clampUnit(value.tagName),
+    attributes: clampUnit(value.attributes),
+    structure: clampUnit(value.structure),
+    visualPosition: clampUnit(value.visualPosition),
+    ariaRole: clampUnit(value.ariaRole),
+    weighted: clampUnit(value.weighted),
+  };
+}
+
+function breakdownBar(label: string, value: number): string {
+  const percent = clampPercent(value * 100);
+  return `<div class="bar"><span style="width:${percent}%"></span> ${label}: ${percent.toFixed(0)}%</div>`;
+}
+
+function clampUnit(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(1, Math.max(0, n));
+}
+
+function clampPercent(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(100, Math.max(0, n));
+}
+
+export function escapeHtml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export default SelfHealingReporter;
