@@ -1,6 +1,12 @@
 /**
  * SQLite access that prefers better-sqlite3 and can fall back to node:sqlite.
+ *
+ * Load drivers through createRequire so both CommonJS and ESM builds can
+ * resolve native modules. A bare `require()` is rewritten incorrectly in ESM.
  */
+
+import { createRequire } from 'module';
+import * as path from 'path';
 
 export interface SqliteStatement {
   run(...params: unknown[]): { changes: number };
@@ -15,6 +21,10 @@ export interface SqliteDatabase {
   close(): void;
 }
 
+const runtimeRequire = createRequire(
+  typeof __filename !== 'undefined' ? __filename : path.join(process.cwd(), 'package.json')
+);
+
 export function openSqliteDatabase(dbPath: string): SqliteDatabase | null {
   const better = tryBetterSqlite(dbPath);
   if (better) return better;
@@ -23,8 +33,7 @@ export function openSqliteDatabase(dbPath: string): SqliteDatabase | null {
 
 function tryBetterSqlite(dbPath: string): SqliteDatabase | null {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const BetterSqlite = require('better-sqlite3');
+    const BetterSqlite = runtimeRequire('better-sqlite3');
     const db = new BetterSqlite(dbPath);
     return {
       exec: (sql) => db.exec(sql),
@@ -46,8 +55,8 @@ function tryBetterSqlite(dbPath: string): SqliteDatabase | null {
 
 function tryNodeSqlite(dbPath: string): SqliteDatabase | null {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { DatabaseSync } = require('node:sqlite');
+    const sqliteModule = 'node:sqlite';
+    const { DatabaseSync } = runtimeRequire(sqliteModule);
     const db = new DatabaseSync(dbPath);
     return {
       exec: (sql) => db.exec(sql),
