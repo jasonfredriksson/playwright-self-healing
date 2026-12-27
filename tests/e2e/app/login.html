@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>PSH login fixture</title>
+  </head>
+  <body>
+    <main>
+      <h1>Sign in</h1>
+      <form id="login-form">
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" placeholder="Work email" />
+
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" />
+
+        <button id="login-button" type="submit">Sign in</button>
+      </form>
+      <p id="status" hidden>Welcome back</p>
+      <iframe id="help-frame" title="Help" src="/help.html"></iframe>
+      <div id="shadow-host"></div>
+    </main>
+    <script>
+      const version = new URLSearchParams(location.search).get('v') || '1';
+      if (version === '2') {
+        document.getElementById('email').id = 'user-email';
+        document.querySelector('label[for="email"]').setAttribute('for', 'user-email');
+        document.getElementById('login-button').id = 'signin-submit';
+      }
+      document.getElementById('login-form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        document.getElementById('status').hidden = false;
+      });
+      const shadow = document.getElementById('shadow-host').attachShadow({ mode: 'open' });
+      shadow.innerHTML = version === '2'
+        ? '<button id="help-btn-new" type="button">Open help</button>'
+        : '<button id="help-btn" type="button">Open help</button>';
+    </script>
+  </body>
+</html>

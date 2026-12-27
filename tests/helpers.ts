@@ -30,11 +30,11 @@ export async function createHarness(
   const config = createConfig({
     dbPath,
     probeTimeout: 250,
-    timeout: 4000,
+    timeout: 1500,
     verbose: false,
     ...overrides,
   });
-  const store = new SnapshotStore(config.dbPath);
+  const store = new SnapshotStore(config.dbPath, config.storage);
   const engine = new HealingEngine(config, store);
   const browser = await chromium.launch();
   const page = await browser.newPage();

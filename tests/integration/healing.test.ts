@@ -136,7 +136,7 @@ describe('Playwright healing integration', () => {
   });
 
   it('heals a broken locator without waiting a hardcoded five seconds', async () => {
-    harness = await createHarness({ probeTimeout: 200, timeout: 4000 }, 'fast heal');
+    harness = await createHarness({ probeTimeout: 200, timeout: 4000, fastHeal: true }, 'fast heal');
     await setHtml(
       harness.page,
       '<button id="continue-btn" type="button">Continue</button>'

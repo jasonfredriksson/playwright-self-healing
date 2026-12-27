@@ -16,20 +16,20 @@ import * as path from 'path';
 describe('selector builders', () => {
   it('preserves RegExp name sources and flags for getByRole', () => {
     expect(buildRoleSelector('button', { name: /sign in/i })).toBe(
-      'role=button[name=/sign in/i]'
+      'getByRole("button", name=/sign in/i)'
     );
     expect(buildRoleSelector('button', { name: 'Sign in' })).toBe(
-      'role=button[name="Sign in"]'
+      'getByRole("button", name="Sign in")'
     );
     expect(buildRoleSelector('button', { name: 'Sign in', exact: true })).toBe(
-      'role=button[name="Sign in"s]'
+      'getByRole("button", name="Sign in", exact=true)'
     );
   });
 
   it('preserves RegExp values for text, label, and placeholder helpers', () => {
-    expect(buildTextSelector(/welcome/i)).toBe('text=/welcome/i');
-    expect(buildLabelSelector(/email/i)).toBe('label=/email/i');
-    expect(buildPlaceholderSelector(/search/i)).toBe('[placeholder=/search/i]');
+    expect(buildTextSelector(/welcome/i)).toBe('getByText(/welcome/i)');
+    expect(buildLabelSelector(/email/i)).toBe('getByLabel(/email/i)');
+    expect(buildPlaceholderSelector(/search/i)).toBe('getByPlaceholder(/search/i)');
   });
 });
 
@@ -42,7 +42,7 @@ describe('HealablePage shorthand selectors', () => {
     const healable = new HealablePage({} as any, engine, config, 'file', 'test');
 
     expect(healable.getByRole('button', { name: /sign in/i }).getOriginalSelector()).toBe(
-      'role=button[name=/sign in/i]'
+      'getByRole("button", name=/sign in/i)'
     );
 
     store.close();

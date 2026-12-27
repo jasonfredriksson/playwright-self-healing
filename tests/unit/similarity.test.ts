@@ -19,7 +19,9 @@ function snapshot(overrides: Partial<ElementSnapshot> = {}): ElementSnapshot {
       childIndex: 0,
       siblingCount: 1,
     }),
-    boundingBox: JSON.stringify({ x: 100, y: 200, width: 120, height: 40 }),
+    boundingBox: JSON.stringify({
+      x: 100, y: 200, width: 120, height: 40, viewportWidth: 1280, viewportHeight: 720,
+    }),
     ariaRole: 'button',
     ariaLabel: 'Submit order',
     capturedAt: new Date().toISOString(),
@@ -41,7 +43,7 @@ function candidate(overrides: Partial<CandidateElement> = {}): CandidateElement 
       childIndex: 0,
       siblingCount: 1,
     },
-    boundingBox: { x: 100, y: 200, width: 120, height: 40 },
+    boundingBox: { x: 100, y: 200, width: 120, height: 40, viewportWidth: 1280, viewportHeight: 720 },
     ariaRole: 'button',
     ariaLabel: 'Submit order',
     ...overrides,
@@ -108,5 +110,41 @@ describe('computeSimilarity', () => {
     );
 
     expect(breakdown.tagName).toBe(0.5);
+  });
+
+  it('treats empty text and empty attributes as neutral instead of a free match', () => {
+    const { breakdown, score } = computeSimilarity(
+      snapshot({
+        tagName: 'input',
+        textContent: '',
+        attributes: JSON.stringify({ id: 'first-name', type: 'text', name: 'first' }),
+        ariaRole: null,
+        ariaLabel: null,
+      }),
+      candidate({
+        selector: '#last-name',
+        tagName: 'input',
+        textContent: '',
+        attributes: { id: 'last-name', type: 'text', name: 'last' },
+        ariaRole: null,
+        ariaLabel: null,
+      }),
+      DEFAULT_CONFIG.similarityWeights
+    );
+
+    expect(breakdown.textContent).toBe(0.5);
+    expect(score).toBeLessThan(DEFAULT_CONFIG.confidenceThreshold);
+  });
+
+  it('returns 0 instead of NaN when every similarity weight is 0', () => {
+    const { score } = computeSimilarity(snapshot(), candidate(), {
+      textContent: 0,
+      tagName: 0,
+      attributes: 0,
+      structure: 0,
+      visualPosition: 0,
+      ariaRole: 0,
+    });
+    expect(score).toBe(0);
   });
 });

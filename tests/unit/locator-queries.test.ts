@@ -26,7 +26,7 @@ describe('locator queries and timeouts', () => {
   });
 
   it('uses a fast probe instead of a fixed 5s wait before healing', async () => {
-    harness = await createHarness({ probeTimeout: 200, timeout: 3000 }, 'query test');
+    harness = await createHarness({ probeTimeout: 200, timeout: 3000, fastHeal: true }, 'query test');
     await setHtml(harness.page, '<button id="next-btn" type="button">Next</button>');
     await harness.healable.locator('#next-btn').click();
 
