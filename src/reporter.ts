@@ -22,6 +22,34 @@ import type {
 } from '@playwright/test/reporter';
 import { HealingEvent, ScoreBreakdown } from './types';
 import { writeRunId } from './run-id';
+import { HealingConfig } from './config';
+import {
+  DEFAULT_APPROVED_HEALS_PATH,
+  evaluateStrictReview,
+  StrictReviewResult,
+} from './approved-heals';
+import { buildSuggestedPatch, SuggestedPatch } from './patch-suggestions';
+
+/** A healing event as written to the report, with its suggested page-object patch. */
+export interface ReportedHealingEvent extends HealingEvent {
+  suggestedPatch?: SuggestedPatch;
+}
+
+/** Strict-review outcome recorded in the JSON report. */
+export interface StrictReviewSummary {
+  enabled: boolean;
+  maxUnreviewedHeals: number | null;
+  approvedHealsPath: string;
+  unreviewedHeals: number;
+  exceeded: boolean;
+  fileError: string | null;
+  unreviewed: Array<{
+    testFile: string;
+    testName: string;
+    originalSelector: string;
+    healedSelector: string | null;
+  }>;
+}
 
 interface HealingReportData {
   summary: {
@@ -33,13 +61,31 @@ interface HealingReportData {
     failedHeals: number;
     averageConfidence: number;
   };
-  events: HealingEvent[];
+  events: ReportedHealingEvent[];
+  strictReview?: StrictReviewSummary;
   generatedAt: string;
 }
 
 export interface SelfHealingReporterOptions {
   outputDir?: string;
   dbPath?: string;
+  /**
+   * Strict CI limit on heals that are not in the approved-heals file.
+   * Overrides `healingConfig.maxUnreviewedHeals`. Undefined uses the config value.
+   */
+  maxUnreviewedHeals?: number;
+  /**
+   * Approved-heals file. Overrides `healingConfig.approvedHealsPath`.
+   * Default `.healing-data/approved-heals.json`, relative to the working directory.
+   */
+  approvedHealsPath?: string;
+  /**
+   * Directory searched for page-object locator declarations when building
+   * suggested patches. Default: the directory of the Playwright config file.
+   */
+  sourceRoot?: string;
+  /** Set false to skip suggested page-object patches in the reports. Default true. */
+  suggestPatches?: boolean;
 }
 
 export class SelfHealingReporter implements Reporter {
@@ -49,14 +95,20 @@ export class SelfHealingReporter implements Reporter {
   private totalTests: number = 0;
   private seenTests: Set<string> = new Set();
   private testsWithHealing: Set<string> = new Set();
+  private options: SelfHealingReporterOptions;
+  private rootDir: string = process.cwd();
+  private configStrict: { maxUnreviewedHeals?: number; approvedHealsPath?: string } = {};
 
   constructor(options: SelfHealingReporterOptions = {}) {
+    this.options = options;
     if (options.outputDir) this.outputDir = options.outputDir;
     if (options.dbPath) this.dbPath = options.dbPath;
   }
 
   onBegin(config: FullConfig, _suite: Suite) {
     console.log('\n🩹 Self-Healing Reporter initialized\n');
+    this.rootDir = config.configFile ? path.dirname(config.configFile) : config.rootDir || process.cwd();
+    this.configStrict = readStrictOptionsFromConfig(config);
     if (!path.isAbsolute(this.outputDir)) {
       this.outputDir = path.join(config.rootDir, this.outputDir);
     }
@@ -91,8 +143,9 @@ export class SelfHealingReporter implements Reporter {
     }
   }
 
-  async onEnd(_result: FullResult) {
+  async onEnd(_result: FullResult): Promise<{ status?: FullResult['status'] } | void> {
     const report = this.buildReport();
+    const strict = this.runStrictReview(report);
     this.printSummary(report);
     this.writeJsonReport(report);
     this.writeHtmlReport(report);
@@ -100,6 +153,80 @@ export class SelfHealingReporter implements Reporter {
     if (this.allEvents.length === 0) {
       console.log('\n🩹 No healing events in this run.\n');
     }
+
+    if (strict) {
+      if (strict.exceeded) {
+        console.error('\n' + strict.message + '\n');
+        return { status: 'failed' };
+      }
+      console.log('\n' + strict.message + '\n');
+    }
+  }
+
+  private resolveStrictOptions(): { max: number | undefined; approvedPath: string } {
+    const max =
+      this.options.maxUnreviewedHeals !== undefined
+        ? this.options.maxUnreviewedHeals
+        : this.configStrict.maxUnreviewedHeals;
+    const approvedPath =
+      this.options.approvedHealsPath ??
+      this.configStrict.approvedHealsPath ??
+      DEFAULT_APPROVED_HEALS_PATH;
+    return { max, approvedPath };
+  }
+
+  private runStrictReview(report: HealingReportData): StrictReviewResult | null {
+    const { max, approvedPath } = this.resolveStrictOptions();
+    const disabled: StrictReviewSummary = {
+      enabled: false,
+      maxUnreviewedHeals: null,
+      approvedHealsPath: approvedPath,
+      unreviewedHeals: 0,
+      exceeded: false,
+      fileError: null,
+      unreviewed: [],
+    };
+    if (max === undefined || max === null) {
+      report.strictReview = disabled;
+      return null;
+    }
+    if (typeof max !== 'number' || !Number.isInteger(max) || max < 0) {
+      const message = `[PSH strict review] maxUnreviewedHeals must be a non-negative integer, received ${String(max)}.`;
+      report.strictReview = { ...disabled, enabled: true, exceeded: true, fileError: message };
+      return {
+        enabled: true,
+        maxUnreviewedHeals: max,
+        approvedHealsPath: approvedPath,
+        unreviewed: [],
+        count: 0,
+        exceeded: true,
+        fileError: message,
+        message,
+      };
+    }
+
+    const result = evaluateStrictReview({
+      events: this.allEvents,
+      maxUnreviewedHeals: max,
+      approvedHealsPath: approvedPath,
+      cwd: process.cwd(),
+      reportPath: path.join(this.outputDir, 'healing-report.html'),
+    });
+    report.strictReview = {
+      enabled: true,
+      maxUnreviewedHeals: max,
+      approvedHealsPath: approvedPath,
+      unreviewedHeals: result.count,
+      exceeded: result.exceeded,
+      fileError: result.fileError,
+      unreviewed: result.unreviewed.map((heal) => ({
+        testFile: heal.testFile,
+        testName: heal.testName,
+        originalSelector: heal.originalSelector,
+        healedSelector: heal.healedSelector,
+      })),
+    };
+    return result;
   }
 
   private printEventToConsole(event: HealingEvent, test: TestCase): void {
@@ -115,6 +242,30 @@ export class SelfHealingReporter implements Reporter {
   }
 
   private buildReport(): HealingReportData {
+    const sourceRoot = this.options.sourceRoot
+      ? path.resolve(process.cwd(), this.options.sourceRoot)
+      : this.rootDir;
+    const skipPatches = this.options.suggestPatches === false;
+    const events: ReportedHealingEvent[] = this.allEvents.map((event) => {
+      if (skipPatches) return { ...event };
+      try {
+        return { ...event, suggestedPatch: buildSuggestedPatch(event, sourceRoot) };
+      } catch (error) {
+        return {
+          ...event,
+          suggestedPatch: {
+            oldLocator: event.originalSelector,
+            newLocator: event.healedSelector,
+            file: null,
+            line: null,
+            located: false,
+            diff: '',
+            suggestion: `Could not build a suggested patch: ${(error as Error).message}`,
+          },
+        };
+      }
+    });
+
     const successful = this.allEvents.filter((e) => e.healed && !e.needsReview).length;
     const review = this.allEvents.filter((e) => e.needsReview).length;
     const failed = this.allEvents.filter((e) => !e.healed).length;
@@ -133,7 +284,7 @@ export class SelfHealingReporter implements Reporter {
         failedHeals: failed,
         averageConfidence: Math.round(avgConfidence * 1000) / 1000,
       },
-      events: this.allEvents,
+      events,
       generatedAt: new Date().toISOString(),
     };
   }
@@ -205,6 +356,7 @@ export class SelfHealingReporter implements Reporter {
             <td><code>${escapeHtml(e.healedSelector || 'N/A')}</code></td>
             <td>${clampPercent(e.confidence * 100).toFixed(1)}%</td>
             <td>${breakdownHtml}<pre class="explanation">${escapeHtml(e.explanation || '')}</pre></td>
+            <td>${patchHtml(e.suggestedPatch)}</td>
           </tr>`;
       })
       .join('\n');
@@ -241,12 +393,22 @@ export class SelfHealingReporter implements Reporter {
     .bar { margin: 2px 0; display: flex; align-items: center; gap: 8px; }
     .bar span { display: inline-block; height: 8px; background: #3b82f6; border-radius: 4px; min-width: 2px; }
     .explanation { white-space: pre-wrap; font-size: 12px; color: #555; margin-top: 8px; }
+    .patch { font-size: 12px; min-width: 260px; }
+    .patch .loc { color: #555; margin-bottom: 4px; }
+    .patch pre { background: #f6f8fa; border: 1px solid #e5e7eb; border-radius: 4px; padding: 8px; font-size: 12px; white-space: pre; overflow-x: auto; margin-top: 4px; }
+    .patch pre .del { display: block; background: #fee2e2; color: #991b1b; }
+    .patch pre .add { display: block; background: #dcfce7; color: #166534; }
+    .strict { border-radius: 8px; padding: 12px 16px; margin-bottom: 24px; background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1); font-size: 14px; }
+    .strict.exceeded { border-left: 4px solid #dc2626; }
+    .strict.ok { border-left: 4px solid #16a34a; }
+    .strict pre { white-space: pre-wrap; margin-top: 6px; font-size: 12px; }
   </style>
 </head>
 <body>
   <div class="container">
     <h1>🩹 Self-Healing Test Report</h1>
     <p class="subtitle">Generated: ${escapeHtml(new Date(report.generatedAt).toLocaleString())}</p>
+${strictReviewHtml(report.strictReview)}
 
     <div class="summary-grid">
       <div class="summary-card">
@@ -284,16 +446,98 @@ export class SelfHealingReporter implements Reporter {
           <th>Healed Selector</th>
           <th>Confidence</th>
           <th>Score Breakdown</th>
+          <th>Suggested Page-Object Patch</th>
         </tr>
       </thead>
       <tbody>
-        ${eventRows || '<tr><td colspan="6" style="text-align:center;color:#999;">No healing events</td></tr>'}
+        ${eventRows || '<tr><td colspan="7" style="text-align:center;color:#999;">No healing events</td></tr>'}
       </tbody>
     </table>
   </div>
 </body>
 </html>`;
   }
+}
+
+function patchHtml(patch: SuggestedPatch | undefined): string {
+  if (!patch) return '';
+  const location =
+    patch.located && patch.file
+      ? `<div class="loc">${escapeHtml(patch.file)}${patch.line ? ':' + patch.line : ''}</div>`
+      : '';
+  const others =
+    patch.otherLocations && patch.otherLocations.length > 0
+      ? `<div class="loc">Also declared at: ${patch.otherLocations
+          .map((o) => escapeHtml(`${o.file}:${o.line}`))
+          .join(', ')}</div>`
+      : '';
+  const diff = patch.diff
+    ? `<pre>${patch.diff
+        .split('\n')
+        .map((line) => {
+          const escaped = escapeHtml(line);
+          if (line.startsWith('-') && !line.startsWith('---')) return `<span class="del">${escaped}</span>`;
+          if (line.startsWith('+') && !line.startsWith('+++')) return `<span class="add">${escaped}</span>`;
+          return escaped;
+        })
+        .join('\n')}</pre>`
+    : '';
+  return `<div class="patch">
+      <div><strong>Old:</strong> <code>${escapeHtml(patch.oldLocator)}</code></div>
+      <div><strong>New:</strong> <code>${escapeHtml(patch.newLocator ?? 'N/A')}</code></div>
+      ${location}${others}
+      <div class="loc">${escapeHtml(patch.suggestion)}</div>
+      ${diff}
+    </div>`;
+}
+
+function strictReviewHtml(strict: StrictReviewSummary | undefined): string {
+  if (!strict || !strict.enabled) return '';
+  const cls = strict.exceeded ? 'exceeded' : 'ok';
+  const title = strict.exceeded ? 'Strict review: failed' : 'Strict review: passed';
+  const detail = strict.fileError
+    ? strict.fileError
+    : `${strict.unreviewedHeals} unreviewed heal(s), limit maxUnreviewedHeals=${strict.maxUnreviewedHeals}. Approved heals file: ${strict.approvedHealsPath}`;
+  const list = strict.unreviewed.length
+    ? `<pre>${strict.unreviewed
+        .map((h) =>
+          escapeHtml(`${h.testFile} > ${h.testName}: "${h.originalSelector}" -> "${h.healedSelector ?? 'N/A'}"`)
+        )
+        .join('\n')}</pre>`
+    : '';
+  return `<div class="strict ${cls}"><strong>${title}</strong><div>${escapeHtml(detail)}</div>${list}</div>`;
+}
+
+/**
+ * Reads strict-review settings from `use.healingConfig` in the Playwright config.
+ * When projects disagree, the strictest (lowest) limit wins.
+ */
+function readStrictOptionsFromConfig(config: FullConfig): {
+  maxUnreviewedHeals?: number;
+  approvedHealsPath?: string;
+} {
+  const candidates: Array<Partial<HealingConfig> | undefined> = [];
+  const rootUse = (config as unknown as { use?: { healingConfig?: Partial<HealingConfig> } }).use;
+  if (rootUse?.healingConfig) candidates.push(rootUse.healingConfig);
+  for (const project of config.projects ?? []) {
+    const use = project.use as { healingConfig?: Partial<HealingConfig> } | undefined;
+    if (use?.healingConfig) candidates.push(use.healingConfig);
+  }
+
+  const result: { maxUnreviewedHeals?: number; approvedHealsPath?: string } = {};
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    if (candidate.maxUnreviewedHeals !== undefined && candidate.maxUnreviewedHeals !== null) {
+      result.maxUnreviewedHeals =
+        result.maxUnreviewedHeals === undefined
+          ? candidate.maxUnreviewedHeals
+          : Math.min(result.maxUnreviewedHeals, candidate.maxUnreviewedHeals);
+    }
+    if (candidate.approvedHealsPath && result.approvedHealsPath === undefined) {
+      result.approvedHealsPath = candidate.approvedHealsPath;
+    }
+  }
+  return result;
 }
 
 function parseHealingEvent(description: string | undefined): HealingEvent | null {

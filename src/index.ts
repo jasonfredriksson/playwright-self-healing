@@ -53,7 +53,32 @@ export { BasePage } from './base-page';
 export { HealingEngine } from './healing-engine';
 export { SnapshotStore } from './snapshot-store';
 export { SelfHealingReporter } from './reporter';
-export type { SelfHealingReporterOptions } from './reporter';
+export type {
+  SelfHealingReporterOptions,
+  ReportedHealingEvent,
+  StrictReviewSummary,
+} from './reporter';
+
+export {
+  DEFAULT_APPROVED_HEALS_PATH,
+  DEFAULT_REPORT_PATH,
+  approveHealsFromReport,
+  evaluateStrictReview,
+  findUnreviewedHeals,
+  healApprovalKey,
+  isHealApproved,
+  readApprovedHeals,
+  writeApprovedHeals,
+} from './approved-heals';
+export type {
+  ApprovedHeal,
+  ApproveFromReportResult,
+  HealLike,
+  StrictReviewResult,
+} from './approved-heals';
+
+export { buildSuggestedPatch, findLocatorDeclaration, healedSelectorToExpression } from './patch-suggestions';
+export type { SuggestedPatch } from './patch-suggestions';
 
 export { computeSimilarity } from './similarity';
 

@@ -106,6 +106,22 @@ export interface HealingConfig {
 
   /** Maximum healing_log rows to retain. Older rows are pruned automatically. */
   healingLogLimit: number;
+
+  /**
+   * Strict CI: maximum number of applied heals, including auto-heals above
+   * `confidenceThreshold`, that are not listed in the approved-heals file.
+   * When the PSH reporter counts more unreviewed heals than this at the end of
+   * the run, it fails the run. `0` fails on any unreviewed heal.
+   * Default `undefined`: the check is off and existing behaviour is unchanged.
+   * Requires the `playwright-self-healing/reporter` reporter.
+   */
+  maxUnreviewedHeals?: number;
+
+  /**
+   * Path to the approved-heals file used by `maxUnreviewedHeals`, relative to
+   * the working directory. Default `.healing-data/approved-heals.json`.
+   */
+  approvedHealsPath: string;
 }
 
 export interface SimilarityWeights {
@@ -159,6 +175,7 @@ export const DEFAULT_CONFIG: HealingConfig = {
   storage: 'auto',
   redactSensitiveData: true,
   healingLogLimit: 5000,
+  approvedHealsPath: '.healing-data/approved-heals.json',
 };
 
 let warnedCaptureScreenshots = false;
@@ -174,7 +191,7 @@ export function createConfig(overrides: Partial<HealingConfig> = {}): HealingCon
     );
   }
 
-  return {
+  const merged: HealingConfig = {
     ...DEFAULT_CONFIG,
     ...overrides,
     captureScreenshots: false,
@@ -183,6 +200,20 @@ export function createConfig(overrides: Partial<HealingConfig> = {}): HealingCon
       ...(overrides.similarityWeights || {}),
     },
   };
+
+  const limit = merged.maxUnreviewedHeals;
+  if (limit !== undefined && limit !== null) {
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 0) {
+      throw new Error(
+        `[playwright-self-healing] maxUnreviewedHeals must be a non-negative integer, received ${String(limit)}.`
+      );
+    }
+  }
+  if (typeof merged.approvedHealsPath !== 'string' || merged.approvedHealsPath.trim() === '') {
+    throw new Error('[playwright-self-healing] approvedHealsPath must be a non-empty string.');
+  }
+
+  return merged;
 }
 
 /**
