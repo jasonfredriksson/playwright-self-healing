@@ -8,7 +8,7 @@
 
 When your UI changes and selectors break, PSH finds the correct element by comparing six dimensions of similarity against stored snapshots. It heals what it can, flags what it's unsure about, and fails on what it should.
 
-> **No AI, no API keys, no subscription.** Healing is fully automatic and deterministic: PSH scores candidate elements with fixed similarity rules that run locally in your Playwright process. It works offline, on modest hardware, and in CI, and every heal is explainable from the score breakdown in the report.
+> **Runs on any laptop, no GPU, model, or subscription needed.** Healing is fully automatic and deterministic: PSH scores candidate elements with fixed similarity rules that run locally in your Playwright process. That makes it practical for QA testers who don't have a powerful machine to run models or a paid AI plan. It works offline and in CI, every heal is explainable from the score breakdown in the report, and it sits happily alongside AI tools if you use them.
 
 ## Requirements
 
@@ -25,7 +25,7 @@ When your UI changes and selectors break, PSH finds the correct element by compa
 | **Confidence-based decisions** | Every heal has a score. High: auto-heal. Medium: flag for review. Low: fail. |
 | **Full transparency** | Every healing event is logged with a detailed breakdown of what changed and why. |
 | **Page Object Model, not inline selectors** | Locators live inside page objects. Tests read as user actions, never as CSS. |
-| **No AI, runs locally** | Healing is deterministic similarity scoring in your own process. No AI service, API key, network call, or subscription. |
+| **Runs locally, on modest hardware** | Healing is deterministic similarity scoring in your own process. No GPU, model, API key, or subscription needed, and it works alongside AI tools if you use them. |
 
 ---
 
@@ -585,7 +585,7 @@ This keeps selectors in one place and makes tests read as business behavior.
 ## FAQ
 
 **Q: Does PSH use AI?**
-No. Healing is fully automatic and deterministic similarity scoring that runs locally in your Playwright process. PSH makes no AI or LLM calls, no network calls, and needs no API keys or subscription, so it works offline, on modest hardware, and in CI. Every heal is explainable: the report shows the confidence score and how each of the six similarity dimensions contributed.
+PSH doesn't need one. Healing is fully automatic and deterministic: it compares each candidate element with the stored snapshot across six dimensions (text, attributes, DOM structure, tag name, visual position, and ARIA), combines them with fixed weights, and uses the resulting score to decide whether to heal, flag for review, or fail. All of this runs locally in your Playwright process, with no model to download or call and no network connection, so it works for testers without a powerful computer or a paid AI plan, offline and in CI. Every heal is explainable: the report shows the confidence score and how each dimension contributed. If you use AI tools in your workflow, PSH sits happily alongside them.
 
 **Q: Do I need to run `self-healing-init`?**
 No. The snapshot store and reporter directories are created on first use. The command is a convenience for pre-creating the directory and appending `.healing-data/` to `.gitignore`.
