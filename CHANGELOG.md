@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-29
+
+This minor release adds strict CI review of heals and suggested page-object patches. Existing behaviour is unchanged unless `maxUnreviewedHeals` is set.
+
+### Added
+- `maxUnreviewedHeals` config option for strict CI. The PSH reporter counts every applied heal, including auto-heals above `confidenceThreshold`, that is not listed in the approved-heals file, and fails the run when the count exceeds the limit. Default `undefined` (off). `0` requires every heal to be approved
+- `approvedHealsPath` config option for the approved-heals file. Default `.healing-data/approved-heals.json`
+- `npx self-healing-approve` CLI that approves the applied heals from the last healing report, with `--report`, `--approved`, `--dry-run`, and `--list`
+- `approveHealsFromReport()`, `readApprovedHeals()`, `writeApprovedHeals()`, `findUnreviewedHeals()`, `isHealApproved()`, `healApprovalKey()`, and `evaluateStrictReview()` exports, plus `DEFAULT_APPROVED_HEALS_PATH` and `DEFAULT_REPORT_PATH`
+- Suggested page-object patch for every heal in `healing-report.json` (`suggestedPatch`: old locator, new locator, file, line, unified diff, and a textual suggestion) and in a new **Suggested Page-Object Patch** column in `healing-report.html`
+- `buildSuggestedPatch()`, `findLocatorDeclaration()`, and `healedSelectorToExpression()` exports
+- Reporter options `maxUnreviewedHeals`, `approvedHealsPath`, `sourceRoot`, and `suggestPatches`
+- `strictReview` section in the JSON and HTML reports
+- Unit and integration tests for strict review, heal approval, the approve CLI, and suggested patches
+
+### Changed
+- `package.json` registers the `self-healing-approve` binary
+- Documentation describes PSH strict review, the approved-heals file format, and suggested patches
+
 ## [1.2.0] - 2026-12-27
 
 This release prepares the first npm publish after `1.0.0`. GitHub already contained the unpublished `1.1.0` trust fixes; `1.2.0` adds the review fixes on top of that work, plus a Page Object Model-first authoring surface. The version is a minor bump because public APIs stay compatible, while several healing defaults are stricter so real bugs are less likely to be masked.

@@ -27,6 +27,10 @@ Thanks for your interest in contributing! This document covers the development w
    npm run check:package
    ```
 
+`npm test` runs the Vitest unit and integration tests, then the Playwright end-to-end tests. The strict-review integration test (`tests/integration/strict-review.test.ts`) builds the package and runs a real Playwright suite in a temporary project, copied rather than linked, to check `maxUnreviewedHeals`, `npx self-healing-approve`, and suggested patches.
+
+Tests live in `tests/unit/` (pure logic and reporter output), `tests/integration/` (healing in a real browser), and `tests/e2e/` (Page Object Model browser tests).
+
 ## Project Structure
 
 ```
@@ -43,7 +47,9 @@ src/
 ├── snapshot-store.ts     # SQLite/JSON persistence layer
 ├── selector-utils.ts     # Native Playwright locator descriptors
 ├── no-heal.ts            # Token-aware no-heal pattern matching
-└── reporter.ts           # Custom Playwright reporter
+├── reporter.ts           # Custom Playwright reporter, suggested patches, strict review
+├── approved-heals.ts     # Approved-heals file and maxUnreviewedHeals evaluation
+└── patch-suggestions.ts  # Suggested page-object patches for healed locators
 tests/
 ├── unit/                 # Vitest unit tests
 ├── integration/          # Playwright healing integration tests
