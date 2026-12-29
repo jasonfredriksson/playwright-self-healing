@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- README, FAQ, and package metadata now state that PSH healing is fully automatic and deterministic: fixed similarity scoring that runs locally, with no AI, API keys, network calls, or subscription. No code or version change.
+
 ## [1.3.0] - 2026-12-29
 
 This minor release adds strict CI review of heals and suggested page-object patches. Existing behaviour is unchanged unless `maxUnreviewedHeals` is set.
