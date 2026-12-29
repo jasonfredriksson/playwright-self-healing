@@ -1,7 +1,7 @@
 {
   "name": "playwright-self-healing",
   "version": "1.3.0",
-  "description": "PSH: self-healing locator framework for Playwright. Automatically recovers from broken selectors using deterministic local DOM similarity scoring, with no AI, API keys, or subscription, while ensuring real bugs are never masked.",
+  "description": "PSH: self-healing locator framework for Playwright. Automatically recovers from broken selectors using deterministic, local DOM similarity scoring; no model, API key or subscription needed, while ensuring real bugs are never masked.",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
