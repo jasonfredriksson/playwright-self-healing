@@ -27,6 +27,10 @@ npx playwright install
 
 No separate init step. PSH creates `.healing-data/` on first run.
 
+## Strict CI (optional)
+
+To fail the run until every heal has been reviewed, add `maxUnreviewedHeals: 0` to `healingConfig` and enable the `playwright-self-healing/reporter` reporter. After reviewing the suggested page-object patches in the healing report, approve the heals from the last report with `npx self-healing-approve`.
+
 ## Run
 
 ```bash

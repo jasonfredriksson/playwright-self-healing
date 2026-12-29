@@ -156,6 +156,8 @@ export default defineConfig({
 
 `npx self-healing-init` pre-creates `.healing-data/` and appends it to `.gitignore`. Nothing needs it to be run before writing tests.
 
+`npx self-healing-approve` records the heals from the last report in the approved-heals file used by `maxUnreviewedHeals`. See [Strict CI: Review Every Heal](#strict-ci-review-every-heal).
+
 ---
 
 ## How It Works
@@ -254,6 +256,8 @@ export default defineConfig({
 | `storage` | `'auto' \| 'sqlite' \| 'json'` | `'auto'` | Prefer SQLite and fall back to JSON if SQLite cannot be loaded |
 | `redactSensitiveData` | `boolean` | `true` | Redact password values, tokens, and auth query strings in snapshots |
 | `healingLogLimit` | `number` | `5000` | Maximum healing log rows retained in storage |
+| `maxUnreviewedHeals` | `number` | `undefined` (off) | Strict CI: fail the run when more applied heals, auto-heals included, are missing from the approved-heals file than this limit. `0` requires every heal to be approved. Needs the reporter |
+| `approvedHealsPath` | `string` | `.healing-data/approved-heals.json` | Approved-heals file used by `maxUnreviewedHeals` |
 | `similarityWeights` | `object` | *(see above)* | Weight for each scoring dimension |
 
 `captureScreenshots` is deprecated and ignored. Existing configs that still set it continue to load.
@@ -415,11 +419,115 @@ When confidence is between 50% and 75%, the replacement locator is applied, the 
 
 ### HTML Dashboard
 
-After a run with the reporter enabled, find the report at `.healing-data/reports/healing-report.html` with summary cards, event details, and score breakdowns.
+After a run with the reporter enabled, find the report at `.healing-data/reports/healing-report.html` with summary cards, event details, score breakdowns, and a suggested page-object patch for every heal.
 
 ### JSON Report
 
-Machine-readable report at `.healing-data/reports/healing-report.json` for CI integration.
+Machine-readable report at `.healing-data/reports/healing-report.json` for CI integration. Each event includes a `suggestedPatch`, and the report includes a `strictReview` section.
+
+### Suggested Page-Object Patches
+
+Every event in `.healing-data/reports/healing-report.json` has a `suggestedPatch`:
+
+```json
+"suggestedPatch": {
+  "oldLocator": "getByRole(\"button\", name=\"Sign in\")",
+  "newLocator": "#submit-new",
+  "file": "pages/LoginPage.ts",
+  "line": 6,
+  "located": true,
+  "diff": "--- a/pages/LoginPage.ts\n+++ b/pages/LoginPage.ts\n@@ -5,3 +5,3 @@\n ...\n-  get submitButton() { return this.healablePage.getByRole('button', { name: 'Sign in' }); }\n+  get submitButton() { return this.healablePage.locator('#submit-new'); }\n ...",
+  "suggestion": "In pages/LoginPage.ts line 6, replace getByRole('button', { name: 'Sign in' }) with locator('#submit-new')."
+}
+```
+
+- `oldLocator` and `newLocator` are the locator that broke and the replacement PSH used.
+- When PSH finds where the old locator is declared, `file` and `line` point to it and `diff` is a unified diff that replaces only that locator call. Page objects are preferred over spec files, and other matches are listed in `otherLocations`.
+- When the declaration cannot be found, `located` is `false` and `diff` is a short textual suggestion showing the old locator and the replacement expression.
+- For failed heals, `newLocator` is `null` and the suggestion says that no replacement was applied.
+
+The HTML report shows the same information in a **Suggested Page-Object Patch** column. Patches are suggestions: review them before applying. Pass `{ suggestPatches: false }` to the reporter to leave them out, or `{ sourceRoot: 'src' }` to search a different directory for declarations (default: the directory of the Playwright config).
+
+
+---
+
+## Strict CI: Review Every Heal
+
+By default PSH lets auto-heals (confidence at or above `confidenceThreshold`) pass silently. For strict CI, set `maxUnreviewedHeals` so a run fails until a human has reviewed and approved each heal, including auto-heals.
+
+```typescript
+// playwright.config.ts
+import { defineConfig } from 'playwright-self-healing/fixtures';
+import { defineHealingConfig } from 'playwright-self-healing';
+
+export default defineConfig({
+  reporter: [
+    ['html'],
+    ['playwright-self-healing/reporter'],
+  ],
+  use: {
+    healingConfig: defineHealingConfig({
+      maxUnreviewedHeals: 0, // fail on any heal that is not approved
+      // approvedHealsPath: '.healing-data/approved-heals.json', // default
+    }),
+  },
+});
+```
+
+How it works:
+
+1. At the end of the run, the PSH reporter counts every applied heal (auto-heals and review-tier heals) that is not listed in the approved-heals file. The same heal repeated by a retry counts once. Failed heal attempts are not counted.
+2. If the count is greater than `maxUnreviewedHeals`, the reporter prints the unreviewed heals and marks the run as failed. A count equal to the limit passes, so `0` means every heal must be approved.
+3. The JSON and HTML reports include a `strictReview` section with the limit, the count, and the unreviewed heals.
+
+The check needs the reporter, because only the reporter sees the whole run. You can also set `maxUnreviewedHeals` and `approvedHealsPath` as reporter options (`['playwright-self-healing/reporter', { maxUnreviewedHeals: 0 }]`); reporter options override `healingConfig`. If the approved-heals file exists but is not valid, the run fails with an explanation. Leaving `maxUnreviewedHeals` unset keeps the 1.2 behaviour.
+
+### Approved-heals file
+
+Default path: `.healing-data/approved-heals.json`, relative to the working directory. Change it with `approvedHealsPath`.
+
+```json
+{
+  "version": 1,
+  "approved": [
+    {
+      "testFile": "tests/login.spec.ts",
+      "testName": "signs in successfully",
+      "originalSelector": "getByRole(\"button\", name=\"Sign in\")",
+      "healedSelector": "#submit-new",
+      "approvedAt": "2026-12-29T10:00:00.000Z"
+    }
+  ]
+}
+```
+
+A heal is approved when `testFile`, `testName`, `originalSelector`, and `healedSelector` all match. `approvedAt` is optional. A bare JSON array of the same entries is also accepted. A missing file means nothing is approved yet.
+
+Commit this file so CI sees the approvals. Because `.healing-data/` is usually ignored, un-ignore the file:
+
+```gitignore
+.healing-data/*
+!.healing-data/approved-heals.json
+```
+
+### Approving heals
+
+Review the suggested patches in the report, update the page objects (or accept the heal), then record the heals from the last report as approved:
+
+```bash
+npx self-healing-approve --dry-run   # show what would be approved
+npx self-healing-approve             # write .healing-data/approved-heals.json
+npx self-healing-approve --list      # show the approved heals
+```
+
+| Option | Description |
+|---|---|
+| `--report <path>` | Report to read. Default `.healing-data/reports/healing-report.json`; if that file does not exist, the newest `<folder>/.healing-data/reports/healing-report.json` one level down is used, because the reporter writes under the test directory when `testDir` is set |
+| `--approved <path>` | Approved-heals file to update (default `.healing-data/approved-heals.json`) |
+| `--dry-run` | Print the heals that would be approved without writing |
+| `--list` | Print the currently approved heals |
+
+Existing approvals are kept, and approving twice does not create duplicates. The same logic is available as `approveHealsFromReport()` from `playwright-self-healing`.
 
 ---
 
@@ -438,6 +546,10 @@ Machine-readable report at `.healing-data/reports/healing-report.json` for CI in
     name: healing-report
     path: .healing-data/reports/
 ```
+
+### Failing CI on Unreviewed Heals
+
+Set `maxUnreviewedHeals: 0` to fail CI on any heal, including auto-heals, that is not in the approved-heals file. See [Strict CI: Review Every Heal](#strict-ci-review-every-heal).
 
 ### Failing CI on Review-Needed Heals
 
