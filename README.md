@@ -3,12 +3,16 @@
 [![CI](https://github.com/jasonfredriksson/playwright-self-healing/actions/workflows/ci.yml/badge.svg)](https://github.com/jasonfredriksson/playwright-self-healing/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/playwright-self-healing.svg)](https://www.npmjs.com/package/playwright-self-healing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+[![Python port: PPSH](https://img.shields.io/badge/Python%20port-PPSH-emerald.svg)](https://github.com/jasonfredriksson/ppsh)
 
 **PSH is a self-healing locator framework for [Playwright](https://playwright.dev/).** It recovers from broken selectors using DOM similarity scoring — while ensuring real bugs are never masked.
 
 When your UI changes and selectors break, PSH finds the correct element by comparing six dimensions of similarity against stored snapshots. It heals what it can, flags what it's unsure about, and fails on what it should.
 
 > **Runs on any laptop, no GPU, model, or subscription needed.** Healing is fully automatic and deterministic: PSH scores candidate elements with fixed similarity rules that run locally in your Playwright process. That makes it practical for QA testers who don't have a powerful machine to run models or a paid AI plan. It works offline and in CI, every heal is explainable from the score breakdown in the report, and it sits happily alongside AI tools if you use them.
+
+
+> **Using Python?** Check out **[PPSH (pytest-playwright-self-healing)](https://github.com/jasonfredriksson/ppsh)** — the official Python port of PSH with a pytest-playwright plugin, sync and async APIs, and the same 6-dimension deterministic scoring.
 
 ## Requirements
 
