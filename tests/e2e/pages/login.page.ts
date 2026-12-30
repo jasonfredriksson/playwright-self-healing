@@ -1,4 +1,3 @@
-import { expect } from '@playwright/test';
 import { BasePage } from '../../../src/base-page';
 
 export class LoginPage extends BasePage {
@@ -6,17 +5,11 @@ export class LoginPage extends BasePage {
   get password() { return this.healablePage.getByLabel('Password'); }
   get submit() { return this.healablePage.locator('#login-button'); }
   get status() { return this.healablePage.locator('#status'); }
+  /** Read-only status text for assertions in the spec. */
+  get statusText() { return this.page.locator('#status'); }
 
   async goto(version: '1' | '2' = '1') {
     await this.healablePage.goto(`/login.html?v=${version}`);
-  }
-
-  async expectWelcome() {
-    await expect(this.page.locator('#status')).toHaveText('Welcome back');
-  }
-
-  async expectStatusVisible() {
-    await expect(this.page.locator('#status')).toBeVisible();
   }
 
   async login(email: string, password: string) {

@@ -1,10 +1,9 @@
-import { expect } from '@playwright/test';
 import { BasePage } from 'playwright-self-healing';
 
 /**
  * LoginPage — every locator is declared inside the page object.
- * Tests call action methods (navigate, login) and assertion methods
- * (expectWelcome, expectValidationErrors) and never see selectors.
+ * Tests call action methods (navigate, login) and assert on the exposed
+ * read-only locators (welcomeBanner, emailError, passwordError).
  */
 export class LoginPage extends BasePage {
   // Interactive — self-healing locators used by action methods
@@ -31,12 +30,4 @@ export class LoginPage extends BasePage {
     await this.submitButton.click();
   }
 
-  async expectWelcome() {
-    await expect(this.welcomeBanner).toContainText('Welcome back');
-  }
-
-  async expectValidationErrors() {
-    await expect(this.emailError).toBeVisible();
-    await expect(this.passwordError).toBeVisible();
-  }
 }
