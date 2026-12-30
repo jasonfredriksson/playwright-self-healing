@@ -1,28 +1,29 @@
-import { test } from './fixtures';
+import { test, expect } from './fixtures';
 
 test.describe('Login Flow', () => {
   test('signs in successfully', async ({ loginPage, dashboardPage }) => {
     await loginPage.navigate();
     await loginPage.login('user@company.com', 'MyPassword123');
 
-    await dashboardPage.expectOnDashboard();
-    await loginPage.expectWelcome();
+    await expect(dashboardPage.page).toHaveURL(/\/dashboard$/);
+    await expect(loginPage.welcomeBanner).toContainText('Welcome back');
   });
 
   test('shows validation errors when fields are empty', async ({ loginPage }) => {
     await loginPage.navigate();
     await loginPage.submitEmptyForm();
 
-    await loginPage.expectValidationErrors();
+    await expect(loginPage.emailError).toBeVisible();
+    await expect(loginPage.passwordError).toBeVisible();
   });
 
   test('navigates from the dashboard', async ({ dashboardPage }) => {
     await dashboardPage.goto();
     await dashboardPage.openSettings();
-    await dashboardPage.expectOnSettings();
+    await expect(dashboardPage.page).toHaveURL(/\/settings$/);
 
     await dashboardPage.goto();
     await dashboardPage.openProfile();
-    await dashboardPage.expectOnProfile();
+    await expect(dashboardPage.page).toHaveURL(/\/profile$/);
   });
 });
