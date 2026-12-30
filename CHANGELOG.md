@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Moved assertions out of the e2e login page object and the basic-usage example page objects. Specs now assert on the exposed read-only locators. The published BasePage and HealablePage APIs are unchanged.
 - README, FAQ, and package metadata now state that PSH healing is fully automatic and deterministic: fixed similarity scoring that runs locally, with no AI, API keys, network calls, or subscription. No code or version change.
 - Reframed that positioning around accessibility: PSH runs on any laptop, with no GPU, model, or subscription needed, so it works for testers without a powerful machine or a paid AI plan, and it sits alongside AI tools if you use them.
 
